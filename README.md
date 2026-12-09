@@ -21,6 +21,7 @@ ASP.NET Core (.NET 10) API, React + TypeScript front end, EF Core + Azure SQL.
 | 3-13, 15, 16, 18-20, 22-25 | Not started |
 
 Also: English (default) and Arabic (RTL), responsive layout, encrypted document uploads, and an email outbox with retries. Checkout uses cash on delivery; no online payment provider is connected. Customer destination pins and opt-in courier GPS updates are displayed with OpenStreetMap. Order chat is persisted and refreshed by polling.
+Store owners can add up to five JPEG, PNG, or WebP photos per product (5 MB each); photos are encrypted at rest and shown on storefront product cards.
 In Development, verified customers browse backend-persisted demo storefronts/products and can place local orders. Inventory decrement and order creation share a transaction/concurrency check; store owners see low-stock warnings and can edit products/quantities. Customers can provide address and phone numbers, follow orders, chat with the assigned courier, and review completed deliveries. Couriers can choose unassigned orders within their governorate/area or nationwide, share GPS only while they opt in for an active order, and see completed-delivery and review metrics. Store legal documents and the front/back of delivery IDs are collected during registration and encrypted at rest.
 Development creates demo customer/store/delivery accounts and inventory on startup. Demo store and delivery accounts are approved in Development only. Administrator accounts can sign in at `/admin/login` to review registrations.
 
@@ -70,7 +71,7 @@ Use the areas configured in `appsettings.Development.json` for checkout and deli
 Then set `ConnectionStrings__GlowCare` and either set `Database__MigrateOnStartup=true` or run
 `dotnet ef database update --project src/GlowCare.Infrastructure.SqlServer`.
 
-The existing `AddMarketplaceOrdersAndInventory` migration creates the account, document, email, product, order, chat, and review tables. It has been script-checked but not applied against a live SQL Server. For future model changes, add a new migration with `dotnet ef migrations add <Name> --project src/GlowCare.Infrastructure.SqlServer`.
+The `AddMarketplaceOrdersAndInventory` migration creates the account, document, email, product, order, chat, and review tables; `AddProductImages` adds product-photo metadata. These migrations have not been applied against a live SQL Server. For future model changes, add a new migration with `dotnet ef migrations add <Name> --project src/GlowCare.Infrastructure.SqlServer`.
 
 ## Deploy to Azure
 

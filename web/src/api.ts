@@ -20,7 +20,9 @@ export interface DemoProduct {
   id: string; storeOwnerId: string; quantity: number; lowStockThreshold: number; isAvailable: boolean
   name: string; nameAr: string; category: string; categoryAr: string
   description: string; descriptionAr: string; price: number
+  images: ProductImage[]
 }
+export interface ProductImage { id: string; url: string }
 export interface DemoStore {
   storeOwnerId: string
   slug: string; name: string; owner: string; description: string; descriptionAr: string

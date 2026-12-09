@@ -16,7 +16,16 @@ public sealed class MarketplaceProduct
     public int Quantity { get; set; }
     public int LowStockThreshold { get; set; }
     public bool IsAvailable { get; set; } = true;
+    public List<MarketplaceProductImage> Images { get; set; } = [];
     public Guid Version { get; set; } = Guid.NewGuid();
+}
+
+public sealed class MarketplaceProductImage
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ProductId { get; set; }
+    public required string StorageKey { get; set; }
+    public required string ContentType { get; set; }
 }
 
 public sealed class MarketplaceOrder

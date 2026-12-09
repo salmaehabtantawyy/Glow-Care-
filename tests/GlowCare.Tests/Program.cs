@@ -67,6 +67,27 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check((await verify.FindProductAsync(productId))!.Quantity == 0);
         Check((await verify.ListOrdersAsync()).Count == 1);
     }),
+    ("product photo metadata persists with its product", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var product = new MarketplaceProduct
+        {
+            StoreOwnerId = Guid.NewGuid(), Name = "Cleanser", NameAr = "غسول",
+            Category = "Skincare", CategoryAr = "عناية بالبشرة",
+            Description = "Test product", DescriptionAr = "منتج تجريبي", Price = 10m,
+            Quantity = 2, LowStockThreshold = 1,
+        };
+        product.Images.Add(new MarketplaceProductImage
+        {
+            ProductId = product.Id, StorageKey = Guid.NewGuid().ToString("N"), ContentType = "image/jpeg",
+        });
+        data.Add(product);
+        await data.SaveAsync();
+
+        var loaded = (await f.Db.OpenMarketplace().FindProductAsync(product.Id))!;
+        Check(loaded.Images.Count == 1);
+        Check(loaded.Images[0].ProductId == product.Id && loaded.Images[0].ContentType == "image/jpeg");
+    }),
     ("verification link expires and can be resent", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));

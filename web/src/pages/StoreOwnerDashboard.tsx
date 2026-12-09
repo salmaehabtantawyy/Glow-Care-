@@ -18,9 +18,13 @@ export default function StoreOwnerDashboard() {
   const [products, setProducts] = useState<DemoProduct[]>([])
   const [orders, setOrders] = useState<StoreOrder[]>([])
   const [form, setForm] = useState<ProductInput>(emptyProduct)
+  const [newImages, setNewImages] = useState<File[]>([])
+  const [imageEdits, setImageEdits] = useState<Record<string, File[]>>({})
+  const [imageErrors, setImageErrors] = useState<Record<string, FieldError[]>>({})
   const [stockEdits, setStockEdits] = useState<Record<string, number>>({})
   const [errors, setErrors] = useState<FieldError[]>([])
   const [busy, setBusy] = useState(false)
+  const [uploadingImagesFor, setUploadingImagesFor] = useState<string | null>(null)
 
   async function refresh() {
     try {
@@ -39,13 +43,38 @@ export default function StoreOwnerDashboard() {
 
   async function addProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const formElement = event.currentTarget
     setBusy(true); setErrors([])
     try {
-      await api<DemoProduct>('/store/products', form)
+      const body = new FormData()
+      Object.entries(form).forEach(([key, value]) => body.append(key, String(value)))
+      newImages.forEach(image => body.append('images', image))
+      await api<DemoProduct>('/store/products/with-images', body)
       setForm(emptyProduct)
+      setNewImages([])
+      formElement.reset()
       await refresh()
     } catch (error) { setErrors(toErrors(error)) }
     finally { setBusy(false) }
+  }
+
+  async function addProductImages(product: DemoProduct) {
+    const images = imageEdits[product.id] ?? []
+    if (images.length === 0) return
+    setUploadingImagesFor(product.id)
+    setImageErrors(current => ({ ...current, [product.id]: [] }))
+    try {
+      const body = new FormData()
+      images.forEach(image => body.append('images', image))
+      await api<DemoProduct>(`/store/products/${product.id}/images`, body)
+      setImageEdits(current => {
+        const next = { ...current }
+        delete next[product.id]
+        return next
+      })
+      await refresh()
+    } catch (error) { setImageErrors(current => ({ ...current, [product.id]: toErrors(error) })) }
+    finally { setUploadingImagesFor(null) }
   }
 
   async function updateStock(product: DemoProduct) {
@@ -86,6 +115,27 @@ export default function StoreOwnerDashboard() {
               </label>
               <Errors errors={errors} field="quantity" />
               <button className="small secondary" onClick={() => void updateStock(product)}>{t('saveStock')}</button>
+              <div className="inventory-image-tools">
+                {product.images.length > 0 && <div className="product-image-gallery">
+                  {product.images.map((image, index) => <img key={image.id} src={image.url}
+                    alt={`${product.name} ${index + 1}`} loading="lazy" />)}
+                </div>}
+                <label>{t('addProductPhotos')}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" multiple
+                    onChange={event => {
+                      const files = Array.from(event.currentTarget.files ?? [])
+                      setImageEdits(current => ({ ...current, [product.id]: files }))
+                      event.currentTarget.value = ''
+                    }} />
+                  <span className="muted-note">{t('productPhotosHint')}</span>
+                </label>
+                <button className="small secondary"
+                  disabled={uploadingImagesFor === product.id || (imageEdits[product.id]?.length ?? 0) === 0}
+                  onClick={() => void addProductImages(product)}>
+                  {uploadingImagesFor === product.id ? t('working') : t('addPhotos')}
+                </button>
+                <Errors errors={imageErrors[product.id] ?? []} field="images" />
+              </div>
             </article>
           ))}
         </div>
@@ -105,6 +155,15 @@ export default function StoreOwnerDashboard() {
             onChange={event => change('quantity', Number(event.target.value))} /><Errors errors={errors} field="quantity" /></label>
           <label>{t('lowStockThreshold')}<input required type="number" min="0" max="1000000" value={form.lowStockThreshold}
             onChange={event => change('lowStockThreshold', Number(event.target.value))} /><Errors errors={errors} field="lowStockThreshold" /></label>
+          <label>{t('productPhotos')}
+            <input type="file" accept="image/jpeg,image/png,image/webp" multiple
+              onChange={event => {
+                setNewImages(Array.from(event.target.files ?? []))
+                event.currentTarget.value = ''
+              }} />
+            <span className="muted-note">{t('productPhotosHint')}</span>
+            <Errors errors={errors} field="images" />
+          </label>
           <button disabled={busy}>{busy ? t('working') : t('addItem')}</button>
         </form>
       </details>

@@ -230,7 +230,8 @@ public static class Endpoints
 
     private static DemoProduct Product(MarketplaceProduct p) =>
         new(p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price,
-            p.Id, p.StoreOwnerId, p.Quantity, p.LowStockThreshold, p.IsAvailable);
+            p.Id, p.StoreOwnerId, p.Quantity, p.LowStockThreshold, p.IsAvailable,
+            p.Images.Select(image => new ProductImageResponse(image.Id, $"/api/products/{p.Id}/images/{image.Id}")).ToList());
 
     private static string Slug(string value) =>
         string.Join('-', value.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));

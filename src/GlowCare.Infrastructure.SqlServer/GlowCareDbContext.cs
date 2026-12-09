@@ -70,7 +70,15 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.Property(p => p.Price).HasPrecision(12, 2);
             e.Property(p => p.Version).IsConcurrencyToken();
             e.HasOne<Account>().WithMany().HasForeignKey(p => p.StoreOwnerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(p => p.Images).WithOne().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(p => new { p.StoreOwnerId, p.IsAvailable });
+        });
+        model.Entity<MarketplaceProductImage>(e =>
+        {
+            e.HasKey(i => i.Id);
+            e.Property(i => i.Id).ValueGeneratedNever();
+            e.Property(i => i.StorageKey).HasMaxLength(32);
+            e.Property(i => i.ContentType).HasMaxLength(30);
         });
         model.Entity<MarketplaceOrder>(e =>
         {
@@ -152,10 +160,11 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             .OrderBy(m => m.CreatedAt).Take(take).ToListAsync(ct);
 
     public Task<MarketplaceProduct?> FindProductAsync(Guid id, CancellationToken ct = default) =>
-        Products.FirstOrDefaultAsync(p => p.Id == id, ct);
+        Products.Include(p => p.Images).FirstOrDefaultAsync(p => p.Id == id, ct);
 
     public async Task<IReadOnlyList<MarketplaceProduct>> ListProductsAsync(Guid? storeOwnerId = null, CancellationToken ct = default) =>
-        await Products.Where(p => storeOwnerId == null || p.StoreOwnerId == storeOwnerId).ToListAsync(ct);
+        await Products.Include(p => p.Images)
+            .Where(p => storeOwnerId == null || p.StoreOwnerId == storeOwnerId).ToListAsync(ct);
 
     public Task<MarketplaceOrder?> FindOrderAsync(Guid id, CancellationToken ct = default) =>
         Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id, ct);

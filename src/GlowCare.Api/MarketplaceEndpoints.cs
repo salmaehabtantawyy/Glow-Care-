@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using GlowCare.Core;
 using Microsoft.Extensions.Options;
@@ -18,7 +19,7 @@ public sealed record ChatRequest(string? Message);
 public sealed record ReviewRequest(int Rating, string? Comment);
 
 /// <summary>Product inventory visible to a store owner or customer.</summary>
-public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, string NameAr, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, bool IsAvailable);
+public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, string NameAr, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, bool IsAvailable, IReadOnlyList<ProductImageResponse> Images);
 /// <summary>Order line stored with its purchase-time name and price.</summary>
 public sealed record OrderItemResponse(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity);
 /// <summary>Full order details for its customer or assigned courier.</summary>
@@ -26,6 +27,10 @@ public sealed record OrderResponse(Guid Id, string Status, string StoreName, str
 
 public static class MarketplaceEndpoints
 {
+    private const int MaxProductImages = 5;
+    private const long MaxProductImageBytes = 5 * 1024 * 1024;
+    private static readonly byte[] PngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+
     public static void MapMarketplace(this IEndpointRouteBuilder routes)
     {
         var api = routes.MapGroup("/api");
@@ -50,24 +55,66 @@ public static class MarketplaceEndpoints
         {
             var errors = ValidateProduct(body);
             if (errors.Count > 0) return Endpoints.Fail(errors);
-            var product = new MarketplaceProduct
-            {
-                StoreOwnerId = user.UserId(),
-                Name = body.Name!.Trim(),
-                NameAr = Clean(body.NameAr, body.Name),
-                Category = body.Category!.Trim(),
-                CategoryAr = Clean(body.CategoryAr, body.Category),
-                Description = body.Description!.Trim(),
-                DescriptionAr = Clean(body.DescriptionAr, body.Description),
-                Price = body.Price,
-                Quantity = body.Quantity,
-                LowStockThreshold = body.LowStockThreshold,
-                IsAvailable = body.Quantity > 0,
-            };
+            var product = NewProduct(body, user.UserId());
             data.Add(product);
             await data.SaveAsync(ct);
             return Results.Created($"/api/store/products/{product.Id}", Product(product));
         });
+        store.MapPost("/products/with-images", async (
+            HttpRequest request, ClaimsPrincipal user, IMarketplaceData data, IDocumentStorage storage, CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType) return Endpoints.Fail([new("", "bad_request")]);
+            var form = await request.ReadFormAsync(ct);
+            if (form.Files.Any(file => file.Name != "images"))
+                return Endpoints.Fail([new("images", "unexpected_file")]);
+            var body = ReadProductRequest(form);
+            var errors = ValidateProduct(body);
+            if (errors.Count > 0) return Endpoints.Fail(errors);
+            var (uploads, imageErrors) = await ReadProductImagesAsync(form.Files.GetFiles("images"), 0, ct);
+            if (imageErrors.Count > 0) return Endpoints.Fail(imageErrors);
+
+            var product = NewProduct(body, user.UserId());
+            var images = await SaveProductImagesAsync(product.Id, uploads, storage, ct);
+            product.Images.AddRange(images);
+            data.Add(product);
+            await SaveWithImageCleanupAsync(data, storage, images, ct);
+            return Results.Created($"/api/store/products/{product.Id}", Product(product));
+        });
+        store.MapPost("/products/{id:guid}/images", async (
+            Guid id, HttpRequest request, ClaimsPrincipal user, IMarketplaceData data, IDocumentStorage storage, CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType) return Endpoints.Fail([new("", "bad_request")]);
+            var product = await data.FindProductAsync(id, ct);
+            if (product is null || product.StoreOwnerId != user.UserId())
+                return Endpoints.Fail([new("", "not_found")]);
+
+            var form = await request.ReadFormAsync(ct);
+            if (form.Files.Any(file => file.Name != "images"))
+                return Endpoints.Fail([new("images", "unexpected_file")]);
+            var files = form.Files.GetFiles("images");
+            if (files.Count == 0) return Endpoints.Fail([new("images", "required")]);
+            var (uploads, errors) = await ReadProductImagesAsync(files, product.Images.Count, ct);
+            if (errors.Count > 0) return Endpoints.Fail(errors);
+
+            var images = await SaveProductImagesAsync(product.Id, uploads, storage, ct);
+            product.Images.AddRange(images);
+            product.Version = Guid.NewGuid();
+            await SaveWithImageCleanupAsync(data, storage, images, ct);
+            return Results.Ok(Product(product));
+        });
+        api.MapGet("/products/{productId:guid}/images/{imageId:guid}", async (
+            Guid productId, Guid imageId, ClaimsPrincipal user, IMarketplaceData data, IDocumentStorage storage, CancellationToken ct) =>
+        {
+            var product = await data.FindProductAsync(productId, ct);
+            var image = product?.Images.FirstOrDefault(item => item.Id == imageId);
+            if (product is null || image is null) return Results.NotFound();
+            var canView = user.HasClaim("operate", "true")
+                && (user.IsInRole(nameof(Role.Customer))
+                    || user.IsInRole(nameof(Role.StoreOwner)) && product.StoreOwnerId == user.UserId());
+            if (!canView) return Results.NotFound();
+            var content = await storage.ReadAsync(image.StorageKey, ct);
+            return Results.File(content, image.ContentType);
+        }).RequireAuthorization();
         store.MapPut("/products/{id:guid}", async (Guid id, ProductRequest body, ClaimsPrincipal user, IMarketplaceData data, CancellationToken ct) =>
         {
             var errors = ValidateProduct(body);
@@ -282,8 +329,126 @@ public static class MarketplaceEndpoints
         });
     }
 
+    private static MarketplaceProduct NewProduct(ProductRequest body, Guid storeOwnerId) => new()
+    {
+        StoreOwnerId = storeOwnerId,
+        Name = body.Name!.Trim(),
+        NameAr = Clean(body.NameAr, body.Name),
+        Category = body.Category!.Trim(),
+        CategoryAr = Clean(body.CategoryAr, body.Category),
+        Description = body.Description!.Trim(),
+        DescriptionAr = Clean(body.DescriptionAr, body.Description),
+        Price = body.Price,
+        Quantity = body.Quantity,
+        LowStockThreshold = body.LowStockThreshold,
+        IsAvailable = body.Quantity > 0,
+    };
+
+    private static ProductRequest ReadProductRequest(IFormCollection form) => new(
+        form["name"], form["nameAr"], form["category"], form["categoryAr"],
+        form["description"], form["descriptionAr"],
+        decimal.TryParse(form["price"], NumberStyles.Number, CultureInfo.InvariantCulture, out var price) ? price : -1,
+        int.TryParse(form["quantity"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var quantity) ? quantity : -1,
+        int.TryParse(form["lowStockThreshold"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var threshold) ? threshold : -1);
+
     private static ProductResponse Product(MarketplaceProduct p) =>
-        new(p.Id, p.StoreOwnerId, p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Quantity, p.LowStockThreshold, p.IsAvailable);
+        new(p.Id, p.StoreOwnerId, p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Quantity, p.LowStockThreshold, p.IsAvailable,
+            p.Images.Select(image => new ProductImageResponse(image.Id, $"/api/products/{p.Id}/images/{image.Id}")).ToList());
+
+    private sealed record ProductImageUpload(byte[] Content, string ContentType);
+
+    private static async Task<(List<ProductImageUpload> Uploads, List<Error> Errors)> ReadProductImagesAsync(
+        IReadOnlyList<IFormFile> files, int existingCount, CancellationToken ct)
+    {
+        var uploads = new List<ProductImageUpload>();
+        var errors = new List<Error>();
+        if (existingCount + files.Count > MaxProductImages)
+        {
+            errors.Add(new("images", "too_many_files"));
+            return (uploads, errors);
+        }
+
+        foreach (var file in files)
+        {
+            if (file.Length is <= 0 or > MaxProductImageBytes)
+            {
+                errors.Add(new("images", file.Length > MaxProductImageBytes ? "file_too_large" : "unsupported_file"));
+                continue;
+            }
+            await using var buffer = new MemoryStream((int)file.Length);
+            await file.CopyToAsync(buffer, ct);
+            var content = buffer.ToArray();
+            var contentType = DetectImageContentType(content);
+            if (contentType is null)
+                errors.Add(new("images", "unsupported_image"));
+            else
+                uploads.Add(new(content, contentType));
+        }
+        return (uploads, errors);
+    }
+
+    private static string? DetectImageContentType(byte[] content)
+    {
+        if (content.Length >= PngSignature.Length && content.AsSpan(0, PngSignature.Length).SequenceEqual(PngSignature))
+            return "image/png";
+        if (content.Length >= 3 && content[0] == 0xff && content[1] == 0xd8 && content[2] == 0xff)
+            return "image/jpeg";
+        if (content.Length >= 12 && content.AsSpan(0, 4).SequenceEqual("RIFF"u8)
+            && content.AsSpan(8, 4).SequenceEqual("WEBP"u8))
+            return "image/webp";
+        return null;
+    }
+
+    private static async Task<List<MarketplaceProductImage>> SaveProductImagesAsync(
+        Guid productId, IReadOnlyList<ProductImageUpload> uploads, IDocumentStorage storage, CancellationToken ct)
+    {
+        var images = new List<MarketplaceProductImage>();
+        try
+        {
+            foreach (var upload in uploads)
+            {
+                images.Add(new MarketplaceProductImage
+                {
+                    ProductId = productId,
+                    StorageKey = await storage.SaveAsync(upload.Content, ct),
+                    ContentType = upload.ContentType,
+                });
+            }
+            return images;
+        }
+        catch (Exception error)
+        {
+            await CleanupProductImagesAsync(storage, images, error);
+            throw;
+        }
+    }
+
+    private static async Task SaveWithImageCleanupAsync(
+        IMarketplaceData data, IDocumentStorage storage, IReadOnlyList<MarketplaceProductImage> images, CancellationToken ct)
+    {
+        try
+        {
+            await data.SaveAsync(ct);
+        }
+        catch (Exception error)
+        {
+            await CleanupProductImagesAsync(storage, images, error);
+            throw;
+        }
+    }
+
+    private static async Task CleanupProductImagesAsync(
+        IDocumentStorage storage, IReadOnlyList<MarketplaceProductImage> images, Exception originalError)
+    {
+        var cleanupErrors = new List<Exception>();
+        foreach (var image in images)
+        {
+            try { await storage.DeleteAsync(image.StorageKey, CancellationToken.None); }
+            catch (Exception error) { cleanupErrors.Add(error); }
+        }
+        if (cleanupErrors.Count > 0)
+            throw new AggregateException("The product images could not be fully cleaned up after a failed save.", [originalError, .. cleanupErrors]);
+    }
 
     private static List<Error> ValidateProduct(ProductRequest body)
     {

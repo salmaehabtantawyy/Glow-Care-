@@ -17,6 +17,10 @@ function ProductCard({ store, product }: { store: DemoStore; product: DemoProduc
   const { addToCart } = useCustomerPortal()
   return (
     <article className="product-card">
+      {product.images.length > 0 && <div className="product-image-gallery">
+        {product.images.map((image, index) => <img key={image.id} src={image.url}
+          alt={`${lang === 'ar' ? product.nameAr : product.name} ${index + 1}`} loading="lazy" />)}
+      </div>}
       <span className="product-category">{lang === 'ar' ? product.categoryAr : product.category}</span>
       <h3>{lang === 'ar' ? product.nameAr : product.name}</h3>
       <p>{lang === 'ar' ? product.descriptionAr : product.description}</p>

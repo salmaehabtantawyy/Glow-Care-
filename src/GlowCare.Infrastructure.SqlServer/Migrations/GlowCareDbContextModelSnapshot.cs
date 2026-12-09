@@ -366,6 +366,31 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.ToTable("Products");
                 });
 
+            modelBuilder.Entity("GlowCare.Core.MarketplaceProductImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("MarketplaceProductImage");
+                });
+
             modelBuilder.Entity("GlowCare.Core.OrderChatMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -510,6 +535,15 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GlowCare.Core.MarketplaceProductImage", b =>
+                {
+                    b.HasOne("GlowCare.Core.MarketplaceProduct", null)
+                        .WithMany("Images")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GlowCare.Core.OrderChatMessage", b =>
                 {
                     b.HasOne("GlowCare.Core.MarketplaceOrder", null)
@@ -533,6 +567,11 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
             modelBuilder.Entity("GlowCare.Core.MarketplaceOrder", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("GlowCare.Core.MarketplaceProduct", b =>
+                {
+                    b.Navigation("Images");
                 });
 #pragma warning restore 612, 618
         }
