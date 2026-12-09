@@ -1,0 +1,73 @@
+namespace GlowCare.Core;
+
+public enum OrderStatus { AwaitingDelivery, Assigned, Delivered }
+
+public sealed class MarketplaceProduct
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid StoreOwnerId { get; set; }
+    public required string Name { get; set; }
+    public required string NameAr { get; set; }
+    public required string Category { get; set; }
+    public required string CategoryAr { get; set; }
+    public required string Description { get; set; }
+    public required string DescriptionAr { get; set; }
+    public decimal Price { get; set; }
+    public int Quantity { get; set; }
+    public int LowStockThreshold { get; set; }
+    public bool IsAvailable { get; set; } = true;
+    public Guid Version { get; set; } = Guid.NewGuid();
+}
+
+public sealed class MarketplaceOrder
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CustomerId { get; set; }
+    public Guid StoreOwnerId { get; set; }
+    public Guid? DeliveryPersonnelId { get; set; }
+    public OrderStatus Status { get; set; } = OrderStatus.AwaitingDelivery;
+    public required string DestinationAddress { get; set; }
+    public required string DestinationArea { get; set; }
+    public required string PhoneNumber { get; set; }
+    public string? AdditionalPhoneNumber { get; set; }
+    public string PaymentMethod { get; set; } = "CashOnDelivery";
+    public decimal? DestinationLatitude { get; set; }
+    public decimal? DestinationLongitude { get; set; }
+    public decimal? CurrentLatitude { get; set; }
+    public decimal? CurrentLongitude { get; set; }
+    public DateTimeOffset? LocationUpdatedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DeliveredAt { get; set; }
+    public List<MarketplaceOrderItem> Items { get; set; } = [];
+    public Guid Version { get; set; } = Guid.NewGuid();
+}
+
+public sealed class MarketplaceOrderItem
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrderId { get; set; }
+    public Guid ProductId { get; set; }
+    public required string ProductName { get; set; }
+    public decimal UnitPrice { get; set; }
+    public int Quantity { get; set; }
+}
+
+public sealed class OrderChatMessage
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrderId { get; set; }
+    public Guid SenderId { get; set; }
+    public required string Message { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class DeliveryReview
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrderId { get; set; }
+    public Guid CustomerId { get; set; }
+    public Guid DeliveryPersonnelId { get; set; }
+    public int Rating { get; set; }
+    public required string Comment { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GlowCare.Api/GlowCare.Api.csproj" />
+    <Project Path="src/GlowCare.Core/GlowCare.Core.csproj" />
+    <Project Path="src/GlowCare.Infrastructure.SqlServer/GlowCare.Infrastructure.SqlServer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GlowCare.Tests/GlowCare.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- Build with -p:UseSqlServer=false to run without the EF Core packages (development file store only). -->
+    <UseSqlServer Condition="'$(UseSqlServer)' == ''">true</UseSqlServer>
+    <DefineConstants Condition="'$(UseSqlServer)' == 'true'">$(DefineConstants);SQLSERVER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../GlowCare.Core/GlowCare.Core.csproj" />
+    <ProjectReference Include="../GlowCare.Infrastructure.SqlServer/GlowCare.Infrastructure.SqlServer.csproj" Condition="'$(UseSqlServer)' == 'true'" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.*" PrivateAssets="all" Condition="'$(UseSqlServer)' == 'true'" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A plain console runner with no test packages. Run it with "dotnet run". -->
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/GlowCare.Core/GlowCare.Core.csproj" /></ItemGroup>
+</Project>

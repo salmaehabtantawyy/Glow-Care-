@@ -1,0 +1,268 @@
+using System.Security.Claims;
+using GlowCare.Core;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.Extensions.Options;
+
+namespace GlowCare.Api;
+
+public sealed record LoginRequest(string? Email, string? Password);
+public sealed record TokenRequest(string? Token);
+public sealed record EmailRequest(string? Email);
+public sealed record RejectRequest(string? Reason);
+public sealed record ComplaintRequest(string? Type, string? Subject, string? Message);
+
+public static class Endpoints
+{
+    public static Guid UserId(this ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+    private static object Me(Account a) => new
+    {
+        a.Id, a.Name, a.Email, role = a.Role.ToString(), approval = a.Approval.ToString(),
+        a.RejectionReason, a.CanOperate, a.StoreName, a.WorkingArea, a.DeliveryAddress, a.CanDeliverNationwide,
+    };
+
+    private static object Registration(Account a) => new
+    {
+        a.Id, a.Name, a.Email, role = a.Role.ToString(), approval = a.Approval.ToString(),
+        a.CreatedAt, a.StoreName, a.WorkingArea, a.DeliveryAddress, a.CanDeliverNationwide, a.VehicleDetails,
+        documents = a.Documents.Select(d => new { d.Id, type = d.Type.ToString(), d.FileName, d.Size }),
+    };
+
+    public static IResult Fail(IReadOnlyList<Error> errors)
+    {
+        var status = errors[0].Code switch
+        {
+            "invalid_credentials" => 401,
+            "email_not_verified" or "forbidden" => 403,
+            "not_found" => 404,
+            "already_decided" or "already_reviewed" or "stock_unavailable" or "store_unavailable" or "order_unavailable" or "conflict" => 409,
+            _ => 400,
+        };
+        return Results.Json(new { errors }, statusCode: status);
+    }
+
+    public static void MapGlowCare(this IEndpointRouteBuilder routes)
+    {
+        var api = routes.MapGroup("/api");
+
+        api.MapGet("/config", (IOptions<GlowCareOptions> o, IWebHostEnvironment environment) => new
+        {
+            o.Value.MinPasswordLength, o.Value.MaxDocumentBytes, o.Value.MaxFilesPerDocumentType, o.Value.Areas,
+            demoCatalogEnabled = environment.IsDevelopment(),
+        });
+
+        api.MapGet("/catalog", async (IGlowCareData accounts, IMarketplaceData inventory, IWebHostEnvironment environment, CancellationToken ct) =>
+        {
+            if (environment.IsDevelopment())
+            {
+                var stores = new List<DemoStore>();
+                foreach (var seed in DemoCatalog.Stores)
+                {
+                    var owner = await accounts.FindByEmailAsync(DemoMarketplaceInitializer.EmailFor(seed.Slug), ct);
+                    if (owner is null) continue;
+                    var products = await inventory.ListProductsAsync(owner.Id, ct);
+                    stores.Add(seed with
+                    {
+                        Name = owner.StoreName ?? seed.Name,
+                        Owner = owner.Name,
+                        StoreOwnerId = owner.Id,
+                        Products = products.Select(Product).ToList(),
+                    });
+                }
+                return Results.Ok(new DemoCatalogData(stores, await DeliveryProfiles(accounts, inventory, ct)));
+            }
+
+            var activeStores = await accounts.ListApprovedStoreOwnersAsync(ct);
+            var publicStores = new List<DemoStore>();
+            foreach (var owner in activeStores)
+            {
+                var products = await inventory.ListProductsAsync(owner.Id, ct);
+                publicStores.Add(new DemoStore(
+                    Slug(owner.StoreName ?? owner.Name),
+                    owner.StoreName ?? owner.Name,
+                    owner.Name,
+                    "Beauty products from this independent store.",
+                    "منتجات تجميل من هذا المتجر المستقل.",
+                    0m,
+                    0,
+                    products.Select(Product).ToList(),
+                    owner.Id));
+            }
+            return Results.Ok(new DemoCatalogData(publicStores, await DeliveryProfiles(accounts, inventory, ct)));
+        }).RequireAuthorization("Customer");
+
+        api.MapPost("/complaints", async (
+            ComplaintRequest body,
+            ClaimsPrincipal user,
+            IGlowCareData data,
+            TimeProvider clock,
+            IConfiguration configuration,
+            CancellationToken ct) =>
+        {
+            var errors = new List<Error>();
+            var type = body.Type?.Trim();
+            var subject = body.Subject?.Trim();
+            var message = body.Message?.Trim();
+            if (type is not ("order" or "store" or "delivery" or "other"))
+                errors.Add(new("type", "invalid_complaint_type"));
+            if (string.IsNullOrWhiteSpace(subject)) errors.Add(new("subject", "required"));
+            else if (subject.Length > 160 || subject.Contains('\r') || subject.Contains('\n'))
+                errors.Add(new("subject", "too_long"));
+            if (string.IsNullOrWhiteSpace(message)) errors.Add(new("message", "required"));
+            else if (message.Length < 10) errors.Add(new("message", "message_too_short"));
+            else if (message.Length > 5000) errors.Add(new("message", "too_long"));
+            if (errors.Count > 0) return Fail(errors);
+
+            var recipient = configuration["Complaints:Recipient"];
+            if (string.IsNullOrWhiteSpace(recipient))
+                recipient = configuration["InitialAdmin:Email"];
+            if (string.IsNullOrWhiteSpace(recipient))
+                return Results.Json(new { errors = new[] { new Error("", "complaint_recipient_not_configured") } }, statusCode: 503);
+
+            var customer = await data.FindByIdAsync(user.UserId(), ct);
+            if (customer is null) return Fail([new("", "not_found")]);
+            var now = clock.GetUtcNow();
+            data.Add(new OutboxEmail
+            {
+                To = recipient,
+                Subject = $"[GlowCare complaint] {subject}",
+                Body = $"From: {customer.Name} <{customer.Email}>\nCategory: {type}\n\n{message}",
+                CreatedAt = now,
+                NextAttemptAt = now,
+            });
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization("Customer");
+
+        var auth = api.MapGroup("").RequireRateLimiting("auth");
+
+        auth.MapPost("/register/customer", async (Credentials body, AccountService accounts, CancellationToken ct) =>
+        {
+            var r = await accounts.RegisterCustomerAsync(body, ct);
+            return r.Ok ? Results.NoContent() : Fail(r.Errors);
+        });
+
+        auth.MapPost("/register/store", async (HttpRequest request, AccountService accounts, CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType) return Fail([new("", "bad_request")]);
+            var form = await request.ReadFormAsync(ct);
+            var r = await accounts.RegisterStoreAsync(Read(form), form["storeName"], await UploadsAsync(form, ct), ct);
+            return r.Ok ? Results.NoContent() : Fail(r.Errors);
+        });
+
+        auth.MapPost("/register/courier", async (HttpRequest request, AccountService accounts, CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType) return Fail([new("", "bad_request")]);
+            var form = await request.ReadFormAsync(ct);
+            var r = await accounts.RegisterCourierAsync(Read(form), form["workingArea"], form["deliveryAddress"], form["vehicleDetails"],
+                string.Equals(form["canDeliverNationwide"], "true", StringComparison.OrdinalIgnoreCase), await UploadsAsync(form, ct), ct);
+            return r.Ok ? Results.NoContent() : Fail(r.Errors);
+        });
+
+        auth.MapPost("/verify", async (TokenRequest body, AccountService accounts, CancellationToken ct) =>
+        {
+            var r = await accounts.VerifyEmailAsync(body.Token, ct);
+            return r.Ok ? Results.NoContent() : Fail(r.Errors);
+        });
+
+        auth.MapPost("/resend-verification", async (EmailRequest body, AccountService accounts, CancellationToken ct) =>
+        {
+            await accounts.ResendVerificationAsync(body.Email, ct);
+            return Results.NoContent();
+        });
+
+        auth.MapPost("/login", async (LoginRequest body, AccountService accounts, HttpContext http, CancellationToken ct) =>
+        {
+            var r = await accounts.LogInAsync(body.Email, body.Password, ct);
+            if (!r.Ok) return Fail(r.Errors);
+            var identity = new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, r.Value!.Id.ToString()), new Claim(ClaimTypes.Role, r.Value.Role.ToString())],
+                CookieAuthenticationDefaults.AuthenticationScheme);
+            await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+            return Results.Ok(Me(r.Value));
+        });
+
+        api.MapPost("/logout", async (HttpContext http) =>
+        {
+            await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return Results.NoContent();
+        });
+
+        api.MapGet("/me", async (ClaimsPrincipal user, IGlowCareData data, CancellationToken ct) =>
+            Results.Ok(Me((await data.FindByIdAsync(user.UserId(), ct))!))).RequireAuthorization();
+
+        var admin = api.MapGroup("/admin").RequireAuthorization("Administrator");
+
+        admin.MapGet("/registrations", async (IGlowCareData data, CancellationToken ct) =>
+            Results.Ok((await data.ListPendingApprovalsAsync(ct)).Select(Registration)));
+
+        admin.MapGet("/complaints", (IWebHostEnvironment environment, TimeProvider clock) =>
+            Results.Ok(environment.IsDevelopment()
+                ? DemoComplaints.Create(clock.GetUtcNow())
+                : Array.Empty<DemoComplaint>()));
+
+        admin.MapGet("/registrations/{id:guid}/documents/{documentId:guid}",
+            async (Guid id, Guid documentId, IGlowCareData data, IDocumentStorage storage, CancellationToken ct) =>
+            {
+                var document = (await data.FindByIdAsync(id, ct))?.Documents.FirstOrDefault(d => d.Id == documentId);
+                if (document is null) return Fail([new("", "not_found")]);
+                // Always a download, so an uploaded file is never rendered inside the site.
+                return Results.File(await storage.ReadAsync(document.StorageKey, ct), document.ContentType, document.FileName);
+            });
+
+        admin.MapPost("/registrations/{id:guid}/approve", async (Guid id, ClaimsPrincipal user, ApprovalService approvals, CancellationToken ct) =>
+        {
+            var r = await approvals.ApproveAsync(user.UserId(), id, ct);
+            return r.Ok ? Results.NoContent() : Fail(r.Errors);
+        });
+
+        admin.MapPost("/registrations/{id:guid}/reject", async (Guid id, RejectRequest body, ClaimsPrincipal user, ApprovalService approvals, CancellationToken ct) =>
+        {
+            var r = await approvals.RejectAsync(user.UserId(), id, body.Reason, ct);
+            return r.Ok ? Results.NoContent() : Fail(r.Errors);
+        });
+
+        api.MapFallback(() => Fail([new("", "not_found")]));
+    }
+
+    private static Credentials Read(IFormCollection form) => new(form["name"], form["email"], form["password"], form["language"]);
+
+    private static DemoProduct Product(MarketplaceProduct p) =>
+        new(p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price,
+            p.Id, p.StoreOwnerId, p.Quantity, p.LowStockThreshold, p.IsAvailable);
+
+    private static string Slug(string value) =>
+        string.Join('-', value.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    private static async Task<IReadOnlyList<DemoDeliveryPerson>> DeliveryProfiles(IGlowCareData accounts, IMarketplaceData marketplace, CancellationToken ct)
+    {
+        var profiles = new List<DemoDeliveryPerson>();
+        foreach (var courier in await accounts.ListApprovedDeliveryPersonnelAsync(ct))
+        {
+            var orders = await marketplace.ListOrdersAsync(deliveryPersonnelId: courier.Id, ct: ct);
+            var reviews = await marketplace.ListDeliveryReviewsAsync(courier.Id, ct);
+            profiles.Add(new DemoDeliveryPerson(
+                Slug(courier.Name), courier.Name,
+                "Approved delivery partner serving customers in their delivery area.",
+                "مندوب توصيل معتمد يخدم العملاء في نطاق التوصيل المحدد.",
+                reviews.Count == 0 ? 0m : Math.Round(reviews.Average(r => (decimal)r.Rating), 1),
+                orders.Count(o => o.Status == OrderStatus.Delivered),
+                reviews.Select(r => r.Comment).Where(c => !string.IsNullOrWhiteSpace(c)).ToList()));
+        }
+        return profiles;
+    }
+
+    private static async Task<List<Upload>> UploadsAsync(IFormCollection form, CancellationToken ct)
+    {
+        var uploads = new List<Upload>();
+        foreach (var file in form.Files)
+        {
+            if (!Enum.TryParse<DocumentType>(file.Name, out var type) || !Enum.IsDefined(type)) continue;
+            using var buffer = new MemoryStream();
+            await file.CopyToAsync(buffer, ct);
+            uploads.Add(new Upload(type, file.FileName, buffer.ToArray()));
+        }
+        return uploads;
+    }
+}

@@ -1,0 +1,50 @@
+namespace GlowCare.Core;
+
+/// <summary>Unit of work. Entities returned or added are persisted together by SaveAsync.</summary>
+public interface IGlowCareData
+{
+    Task<Account?> FindByIdAsync(Guid id, CancellationToken ct = default);
+    Task<Account?> FindByEmailAsync(string normalizedEmail, CancellationToken ct = default);
+    Task<Account?> FindByVerificationHashAsync(string tokenHash, CancellationToken ct = default);
+    /// <summary>Email-verified store owners and couriers awaiting a decision, oldest first.</summary>
+    Task<IReadOnlyList<Account>> ListPendingApprovalsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<Account>> ListApprovedStoreOwnersAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<Account>> ListApprovedDeliveryPersonnelAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<OutboxEmail>> ListDueEmailsAsync(DateTimeOffset now, int take, CancellationToken ct = default);
+    void Add(Account account);
+    void Add(OutboxEmail email);
+    /// <exception cref="DuplicateEmailException" />
+    /// <exception cref="ConcurrencyException" />
+    Task SaveAsync(CancellationToken ct = default);
+}
+
+public interface IMarketplaceData
+{
+    Task<MarketplaceProduct?> FindProductAsync(Guid id, CancellationToken ct = default);
+    Task<IReadOnlyList<MarketplaceProduct>> ListProductsAsync(Guid? storeOwnerId = null, CancellationToken ct = default);
+    Task<MarketplaceOrder?> FindOrderAsync(Guid id, CancellationToken ct = default);
+    Task<IReadOnlyList<MarketplaceOrder>> ListOrdersAsync(Guid? customerId = null, Guid? storeOwnerId = null, Guid? deliveryPersonnelId = null, bool unassignedOnly = false, CancellationToken ct = default);
+    Task<IReadOnlyList<OrderChatMessage>> ListChatMessagesAsync(Guid orderId, CancellationToken ct = default);
+    Task<IReadOnlyList<DeliveryReview>> ListDeliveryReviewsAsync(Guid deliveryPersonnelId, CancellationToken ct = default);
+    void Add(MarketplaceProduct product);
+    void Add(MarketplaceOrder order);
+    void Add(OrderChatMessage message);
+    void Add(DeliveryReview review);
+    Task SaveAsync(CancellationToken ct = default);
+}
+
+public sealed class DuplicateEmailException : Exception;
+public sealed class ConcurrencyException : Exception;
+public sealed class StockUnavailableException : Exception;
+
+public interface IDocumentStorage
+{
+    Task<string> SaveAsync(byte[] content, CancellationToken ct = default);
+    Task<byte[]> ReadAsync(string key, CancellationToken ct = default);
+    Task DeleteAsync(string key, CancellationToken ct = default);
+}
+
+public interface IEmailSender
+{
+    Task SendAsync(OutboxEmail email, CancellationToken ct = default);
+}

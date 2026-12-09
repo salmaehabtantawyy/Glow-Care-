@@ -1,0 +1,127 @@
+@baseUrl = http://localhost:5080
+@storeCookie = paste-store-session-cookie-here
+@customerCookie = paste-customer-session-cookie-here
+@deliveryCookie = paste-delivery-session-cookie-here
+@productId = replace-with-product-guid
+@orderId = replace-with-order-guid
+
+### Store inventory
+GET {{baseUrl}}/api/store/products
+Cookie: glowcare={{storeCookie}}
+X-GlowCare: 1
+
+### Add a product
+POST {{baseUrl}}/api/store/products
+Cookie: glowcare={{storeCookie}}
+X-GlowCare: 1
+Content-Type: application/json
+
+{
+  "name": "Daily Face Wash",
+  "nameAr": "غسول يومي",
+  "category": "Skincare",
+  "categoryAr": "العناية بالبشرة",
+  "description": "Gentle daily face wash.",
+  "descriptionAr": "غسول لطيف للاستخدام اليومي.",
+  "price": 125,
+  "quantity": 20,
+  "lowStockThreshold": 4
+}
+
+### Update inventory
+PUT {{baseUrl}}/api/store/products/{{productId}}
+Cookie: glowcare={{storeCookie}}
+X-GlowCare: 1
+Content-Type: application/json
+
+{
+  "name": "Daily Face Wash",
+  "nameAr": "غسول يومي",
+  "category": "Skincare",
+  "categoryAr": "العناية بالبشرة",
+  "description": "Gentle daily face wash.",
+  "descriptionAr": "غسول لطيف للاستخدام اليومي.",
+  "price": 125,
+  "quantity": 3,
+  "lowStockThreshold": 4
+}
+
+### Check the store's low-stock alert list
+GET {{baseUrl}}/api/store/low-stock
+Cookie: glowcare={{storeCookie}}
+X-GlowCare: 1
+
+### View orders for this store (customer contact details are not exposed)
+GET {{baseUrl}}/api/store/orders
+Cookie: glowcare={{storeCookie}}
+X-GlowCare: 1
+
+### Place a cash-on-delivery order
+POST {{baseUrl}}/api/orders/checkout
+Cookie: glowcare={{customerCookie}}
+X-GlowCare: 1
+Content-Type: application/json
+
+{
+  "destinationAddress": "12 Example Street, Cairo",
+  "destinationArea": "sample-1",
+  "phoneNumber": "+201001234567",
+  "additionalPhoneNumber": "+201009876543",
+  "destinationLatitude": 30.0444,
+  "destinationLongitude": 31.2357,
+  "items": [{ "productId": "{{productId}}", "quantity": 1 }]
+}
+
+### View the customer's orders
+GET {{baseUrl}}/api/orders
+Cookie: glowcare={{customerCookie}}
+X-GlowCare: 1
+
+### View unclaimed orders in the courier's delivery area
+GET {{baseUrl}}/api/delivery/open-orders
+Cookie: glowcare={{deliveryCookie}}
+X-GlowCare: 1
+
+### View courier metrics and reviews
+GET {{baseUrl}}/api/delivery/dashboard
+Cookie: glowcare={{deliveryCookie}}
+X-GlowCare: 1
+
+### Claim an order
+POST {{baseUrl}}/api/delivery/orders/{{orderId}}/claim
+Cookie: glowcare={{deliveryCookie}}
+X-GlowCare: 1
+
+### Share courier location during an active delivery
+PUT {{baseUrl}}/api/delivery/orders/{{orderId}}/location
+Cookie: glowcare={{deliveryCookie}}
+X-GlowCare: 1
+Content-Type: application/json
+
+{ "latitude": 30.0444, "longitude": 31.2357 }
+
+### Mark an order delivered
+POST {{baseUrl}}/api/delivery/orders/{{orderId}}/delivered
+Cookie: glowcare={{deliveryCookie}}
+X-GlowCare: 1
+
+### Read customer-courier chat
+GET {{baseUrl}}/api/orders/{{orderId}}/messages
+Cookie: glowcare={{customerCookie}}
+X-GlowCare: 1
+
+### Send a chat message
+POST {{baseUrl}}/api/orders/{{orderId}}/messages
+Cookie: glowcare={{customerCookie}}
+X-GlowCare: 1
+Content-Type: application/json
+
+{ "message": "I am at the building entrance." }
+
+### Review a completed delivery
+POST {{baseUrl}}/api/orders/{{orderId}}/review
+Cookie: glowcare={{customerCookie}}
+X-GlowCare: 1
+Content-Type: application/json
+
+{ "rating": 5, "comment": "Arrived on time." }

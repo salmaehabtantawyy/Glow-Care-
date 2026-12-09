@@ -1,0 +1,254 @@
+using System.Security.Cryptography;
+using GlowCare.Core;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+var tests = new List<(string, Func<Fixture, Task>)>
+{
+    ("customer is unverified until the link is opened, then active without approval", async f =>
+    {
+        var r = await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));
+        Check(r.Ok && !r.Value!.CanOperate);
+        Check((await f.Accounts().LogInAsync("a@example.com", Fixture.Password)).Errors[0].Code == "email_not_verified");
+        var token = await f.VerifyLatestAsync();
+        var login = await f.Accounts().LogInAsync(" A@Example.com ", Fixture.Password);
+        Check(login.Ok && login.Value!.CanOperate && login.Value.Approval == ApprovalStatus.NotRequired);
+        Check((await f.Accounts().VerifyEmailAsync(token)).Ok); // second click is harmless
+    }),
+    ("invalid data and used email are refused", async f =>
+    {
+        var bad = await f.Accounts().RegisterCustomerAsync(new("", "nope", "short", "en"));
+        Check(bad.Errors.Select(e => e.Code).SequenceEqual(["required", "invalid_email", "password_too_short"]));
+        Check((await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"))).Ok);
+        Check((await f.Accounts().RegisterCustomerAsync(f.Person("A@EXAMPLE.COM"))).Errors[0].Code == "email_in_use");
+    }),
+    ("simultaneous registrations with one email create one account", async f =>
+    {
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => f.Accounts().RegisterCustomerAsync(f.Person("race@example.com")))));
+        Check(results.Count(r => r.Ok) == 1);
+    }),
+    ("concurrent checkouts cannot oversell and persist stock with the order", async f =>
+    {
+        var owner = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var seed = f.Db.OpenMarketplace();
+        seed.Add(new MarketplaceProduct
+        {
+            Id = productId, StoreOwnerId = owner, Name = "Cleanser", NameAr = "غسول",
+            Category = "Skincare", CategoryAr = "عناية بالبشرة",
+            Description = "Test product", DescriptionAr = "منتج تجريبي", Price = 10m,
+            Quantity = 1, LowStockThreshold = 1,
+        });
+        await seed.SaveAsync();
+
+        var first = f.Db.OpenMarketplace();
+        var second = f.Db.OpenMarketplace();
+        var firstProduct = (await first.FindProductAsync(productId))!;
+        var secondProduct = (await second.FindProductAsync(productId))!;
+        firstProduct.Quantity--;
+        firstProduct.IsAvailable = false;
+        firstProduct.Version = Guid.NewGuid();
+        secondProduct.Quantity--;
+        secondProduct.IsAvailable = false;
+        secondProduct.Version = Guid.NewGuid();
+
+        MarketplaceOrder MakeOrder(Guid customerId) => new()
+        {
+            CustomerId = customerId, StoreOwnerId = owner, DestinationAddress = "Test address",
+            DestinationArea = "a1", PhoneNumber = "123456789",
+            Items = [new MarketplaceOrderItem { ProductId = productId, ProductName = "Cleanser", UnitPrice = 10m, Quantity = 1 }],
+        };
+        first.Add(MakeOrder(Guid.NewGuid()));
+        second.Add(MakeOrder(Guid.NewGuid()));
+        await first.SaveAsync();
+        try { await second.SaveAsync(); Check(false); } catch (ConcurrencyException) { }
+
+        var verify = f.Db.OpenMarketplace();
+        Check((await verify.FindProductAsync(productId))!.Quantity == 0);
+        Check((await verify.ListOrdersAsync()).Count == 1);
+    }),
+    ("verification link expires and can be resent", async f =>
+    {
+        await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));
+        await f.DispatchAsync();
+        var old = f.Mail.LastToken();
+        f.Clock.Now += TimeSpan.FromHours(25);
+        Check((await f.Accounts().VerifyEmailAsync(old)).Errors[0].Code == "expired_link");
+        await f.Accounts().ResendVerificationAsync("a@example.com");
+        await f.VerifyLatestAsync();
+    }),
+    ("wrong password is refused", async f =>
+    {
+        await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));
+        Check((await f.Accounts().LogInAsync("a@example.com", "wrong-password")).Errors[0].Code == "invalid_credentials");
+    }),
+    ("store needs all three document kinds in a supported format", async f =>
+    {
+        var r = await f.Accounts().RegisterStoreAsync(f.Person("s@example.com"), "Shop",
+            [new(DocumentType.StorePhoto, "x.exe", "MZ..."u8.ToArray())]);
+        var codes = r.Errors.Select(e => (e.Field, e.Code)).ToHashSet();
+        Check(codes.Contains(("CommercialRegisterOrTaxCard", "document_required")));
+        Check(codes.Contains(("SellingLicense", "document_required")));
+        Check(codes.Contains(("StorePhoto", "unsupported_file")));
+        Check(f.StoredFiles == 0);
+    }),
+    ("courier needs a configured area, address, vehicle details and both national ID sides", async f =>
+    {
+        var r = await f.Accounts().RegisterCourierAsync(f.Person("c@example.com"), "unknown", "", "", false, []);
+        Check(r.Errors.Select(e => e.Field).SequenceEqual(["workingArea", "deliveryAddress", "vehicleDetails", "NationalIdFront", "NationalIdBack"]));
+    }),
+    ("store cannot operate until approved; approval sends email", async f =>
+    {
+        var store = await f.StoreAsync();
+        var admin = await f.AdminAsync();
+        Check((await f.Approvals().ApproveAsync(admin, store)).Errors[0].Code == "email_not_verified");
+        await f.VerifyLatestAsync();
+        var login = await f.Accounts().LogInAsync("s@example.com", Fixture.Password);
+        Check(login.Ok && !login.Value!.CanOperate);
+        Check((await f.Db.Open().ListPendingApprovalsAsync()).Count == 1);
+        var r = await f.Approvals().ApproveAsync(admin, store);
+        Check(r.Ok && r.Value!.CanOperate);
+        await f.DispatchAsync();
+        Check(f.Mail.Sent[^1].Subject.Contains("approved"));
+        Check((await f.Approvals().RejectAsync(admin, store, "late")).Errors[0].Code == "already_decided");
+    }),
+    ("rejection requires a reason, which is emailed", async f =>
+    {
+        var store = await f.StoreAsync();
+        var admin = await f.AdminAsync();
+        await f.VerifyLatestAsync();
+        Check((await f.Approvals().RejectAsync(admin, store, "  ")).Errors[0].Code == "required");
+        Check((await f.Approvals().RejectAsync(admin, store, "License is unreadable")).Ok);
+        await f.DispatchAsync();
+        Check(f.Mail.Sent[^1].Body.Contains("License is unreadable"));
+    }),
+    ("only an administrator can decide", async f =>
+    {
+        var store = await f.StoreAsync();
+        await f.VerifyLatestAsync();
+        Check((await f.Approvals().ApproveAsync(store, store)).Errors[0].Code == "forbidden");
+    }),
+    ("conflicting decisions: the first one wins", async f =>
+    {
+        var store = await f.StoreAsync();
+        await f.VerifyLatestAsync();
+        var first = f.Db.Open();
+        var second = f.Db.Open();
+        var a = (await first.FindByIdAsync(store))!;
+        var b = (await second.FindByIdAsync(store))!;
+        a.Approval = ApprovalStatus.Approved; a.Version = Guid.NewGuid();
+        b.Approval = ApprovalStatus.Rejected; b.Version = Guid.NewGuid();
+        await first.SaveAsync();
+        try { await second.SaveAsync(); Check(false); } catch (ConcurrencyException) { }
+    }),
+    ("failed email is kept and retried, and its body is cleared once sent", async f =>
+    {
+        await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));
+        f.Mail.Fail = true;
+        await f.DispatchAsync();
+        f.Mail.Fail = false;
+        await f.DispatchAsync();
+        Check(f.Mail.Sent.Count == 0); // waiting for the retry delay
+        f.Clock.Now += TimeSpan.FromMinutes(5);
+        await f.DispatchAsync();
+        await f.DispatchAsync();
+        Check(f.Mail.Sent.Count == 1);
+        Check((await f.Db.Open().ListDueEmailsAsync(f.Clock.Now.AddDays(1), 10)).Count == 0);
+    }),
+    ("several queued emails are each sent once", async f =>
+    {
+        foreach (var n in new[] { "a", "b", "c" }) await f.Accounts().RegisterCustomerAsync(f.Person($"{n}@example.com"));
+        await f.DispatchAsync();
+        await f.DispatchAsync();
+        Check(f.Mail.Sent.Count == 3);
+    }),
+    ("documents are encrypted at rest and read back intact", async f =>
+    {
+        await f.StoreAsync();
+        var account = (await f.Db.Open().FindByEmailAsync("s@example.com"))!;
+        var key = account.Documents[0].StorageKey;
+        var raw = File.ReadAllBytes(Path.Combine(f.Dir, key));
+        Check(AccountService.DetectContentType(raw) is null);
+        Check(AccountService.DetectContentType(await f.Storage.ReadAsync(key)) == "application/pdf");
+    }),
+};
+
+var failed = 0;
+foreach (var (name, test) in tests)
+{
+    using var fixture = new Fixture();
+    try { await test(fixture); Console.WriteLine($"PASS {name}"); }
+    catch (Exception ex) { failed++; Console.WriteLine($"FAIL {name}\n{ex}"); }
+}
+Console.WriteLine($"{tests.Count - failed}/{tests.Count} passed");
+return failed == 0 ? 0 : 1;
+
+static void Check(bool condition)
+{
+    if (!condition) throw new Exception("Check failed");
+}
+
+sealed class FakeClock : TimeProvider
+{
+    public DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
+sealed class FakeMail : IEmailSender
+{
+    public bool Fail;
+    public List<(string Subject, string Body)> Sent = [];
+    public Task SendAsync(OutboxEmail email, CancellationToken ct = default)
+    {
+        if (Fail) throw new IOException("down");
+        Sent.Add((email.Subject, email.Body));
+        return Task.CompletedTask;
+    }
+    public string LastToken() => Sent.Last(m => m.Body.Contains("/verify#")).Body.Split("/verify#")[1].Trim();
+}
+
+sealed class Fixture : IDisposable
+{
+    public const string Password = "correct-horse-battery";
+    public string Dir = Directory.CreateTempSubdirectory("glowcare").FullName;
+    public JsonFileDatabase Db = new();
+    public FakeClock Clock = new();
+    public FakeMail Mail = new();
+    public EncryptedFileStorage Storage;
+    private readonly IOptions<GlowCareOptions> _options = Options.Create(new GlowCareOptions { Areas = [new() { Code = "a1" }] });
+
+    public Fixture() => Storage = new EncryptedFileStorage(Dir, RandomNumberGenerator.GetBytes(32));
+    public int StoredFiles => Directory.GetFiles(Dir).Length;
+    public Credentials Person(string email) => new("Test", email, Password, "en");
+    public AccountService Accounts() => new(Db.Open(), Storage, _options, Clock, NullLogger<AccountService>.Instance);
+    public ApprovalService Approvals() => new(Db.Open(), Clock, NullLogger<ApprovalService>.Instance);
+    public Task DispatchAsync() => new OutboxDispatcher(Db.Open(), Mail, Clock, NullLogger<OutboxDispatcher>.Instance).DispatchAsync();
+
+    public async Task<string> VerifyLatestAsync()
+    {
+        await DispatchAsync();
+        var token = Mail.LastToken();
+        if (!(await Accounts().VerifyEmailAsync(token)).Ok) throw new Exception("Verification failed");
+        return token;
+    }
+
+    public async Task<Guid> StoreAsync()
+    {
+        var pdf = "%PDF-1.4 test"u8.ToArray();
+        var r = await Accounts().RegisterStoreAsync(Person("s@example.com"), "Shop",
+        [
+            new(DocumentType.CommercialRegisterOrTaxCard, "register.pdf", pdf),
+            new(DocumentType.StorePhoto, "photo.pdf", pdf),
+            new(DocumentType.SellingLicense, "license.pdf", pdf),
+        ]);
+        return r.Ok ? r.Value!.Id : throw new Exception(string.Join(",", r.Errors));
+    }
+
+    public async Task<Guid> AdminAsync()
+    {
+        await Accounts().EnsureAdministratorAsync("admin@example.com", Password);
+        return (await Db.Open().FindByEmailAsync("admin@example.com"))!.Id;
+    }
+
+    public void Dispose() => Directory.Delete(Dir, true);
+}
