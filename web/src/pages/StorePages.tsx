@@ -59,6 +59,15 @@ export function StoreDirectory() {
     }))
     .filter(store => store.products.length > 0) ?? []
   const categories = [...new Set(catalog?.stores.flatMap(store => store.products.map(product => product.category)) ?? [])]
+  const comparisons = (catalog?.stores.flatMap(store => store.products.map(product => ({ store, product }))) ?? [])
+    .reduce<Array<{ name: string; offers: Array<{ store: DemoStore; product: DemoProduct }> }>>((groups, offer) => {
+      const name = (offer.product.brand || offer.product.name).trim()
+      const existing = groups.find(group => group.name.toLowerCase() === name.toLowerCase())
+      if (existing) existing.offers.push(offer)
+      else groups.push({ name, offers: [offer] })
+      return groups
+    }, [])
+    .filter(group => group.offers.length > 1)
 
   return (
     <section>
@@ -94,6 +103,25 @@ export function StoreDirectory() {
           </article>
         ))}
       </div>
+      <section className="comparison-section">
+        <div className="customer-page-heading"><div><h2>{t('comparePrices')}</h2></div></div>
+        {comparisons.length === 0
+          ? <p>{t('noComparison')}</p>
+          : comparisons.map(group => (
+            <article className="comparison-card" key={group.name}>
+              <h3>{group.name}</h3>
+              <div className="comparison-grid">
+                {group.offers.map(({ store, product }) => (
+                  <div key={`${store.storeOwnerId}:${product.id}`}>
+                    <strong>{store.name}</strong>
+                    <p>{product.price.toFixed(2)} {t('currency')}</p>
+                    <p className="muted-note">{t('deliveryFee')}: 0.00 {t('currency')}</p>
+                  </div>
+                ))}
+              </div>
+            </article>
+          ))}
+      </section>
       <section className="delivery-directory">
         <div className="customer-page-heading"><div><h2>{t('deliveryPartners')}</h2><p>{t('deliveryIntro')}</p></div></div>
         <div className="delivery-grid">
