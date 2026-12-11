@@ -7,7 +7,7 @@ ASP.NET Core (.NET 10) API, React + TypeScript front end, EF Core + Azure SQL.
 [System analysis and design](docs/GlowCare_Complete_Project_Documentation.docx)
 
 ## What is included
-
+##ss
 | Use case | Status |
 |---|---|
 | 1 Register and verify account | Done |
