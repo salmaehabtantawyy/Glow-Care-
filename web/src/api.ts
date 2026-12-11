@@ -41,6 +41,9 @@ export interface Complaint {
   id: string; customer: string; email: string; type: string
   subject: string; details: string; orderId: string; productId: string | null
   storeOwnerId: string | null; deliveryPersonnelId: string | null; createdAt: string
+  targetAt: string; overdue: boolean; status: 'Open' | 'InReview' | 'Resolved' | 'Rejected'
+  classification: string | null; reply: string | null; decision: string | null
+  refundAmount: number | null; feeResponsibility: string | null
 }
 export interface FieldError { field: string; code: string }
 export interface ProductInput {

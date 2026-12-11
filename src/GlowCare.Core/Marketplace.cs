@@ -182,6 +182,8 @@ public sealed class StoreReview
 
 public enum ComplaintType { Order, Product, Store, Delivery }
 
+public enum ComplaintStatus { Open, InReview, Resolved, Rejected }
+
 public sealed class MarketplaceComplaint
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -194,5 +196,15 @@ public sealed class MarketplaceComplaint
     public required string Subject { get; set; }
     public required string Message { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset TargetAt { get; set; }
+    public ComplaintStatus Status { get; set; } = ComplaintStatus.Open;
+    public string? Classification { get; set; }
+    public string? AdminReply { get; set; }
+    public string? Decision { get; set; }
+    public decimal? RefundAmount { get; set; }
+    public string? FeeResponsibility { get; set; }
+    public string? DeliveryFeeResponsibility { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+    public Guid? ResolvedBy { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
 }

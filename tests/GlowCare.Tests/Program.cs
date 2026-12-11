@@ -87,6 +87,36 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(verify.DeliveryExceptionReason == "Customer refused");
         Check(verify.DeliveryResolutionStatus == DeliveryResolutionStatus.ReturnedToStore);
     }),
+    ("complaint resolution records 48-hour target and decision fields", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var complaint = new MarketplaceComplaint
+        {
+            CustomerId = Guid.NewGuid(), OrderId = Guid.NewGuid(), Type = ComplaintType.Delivery,
+            Subject = "Late delivery", Message = "The delivery arrived much later than estimated.",
+            CreatedAt = f.Clock.Now, TargetAt = f.Clock.Now.AddHours(48),
+            Status = ComplaintStatus.Open,
+        };
+        data.Add(complaint);
+        await data.SaveAsync();
+
+        var update = f.Db.OpenMarketplace();
+        var loaded = (await update.FindComplaintAsync(complaint.Id))!;
+        loaded.Status = ComplaintStatus.Resolved;
+        loaded.Classification = "DeliveryDelay";
+        loaded.AdminReply = "We reviewed the delivery timeline.";
+        loaded.Decision = "PartRefund";
+        loaded.RefundAmount = 20m;
+        loaded.FeeResponsibility = "GlowCare";
+        loaded.ResolvedAt = f.Clock.Now;
+        loaded.Version = Guid.NewGuid();
+        await update.SaveAsync();
+
+        var verify = (await f.Db.OpenMarketplace().FindComplaintAsync(complaint.Id))!;
+        Check(verify.TargetAt == f.Clock.Now.AddHours(48));
+        Check(verify.Decision == "PartRefund" && verify.FeeResponsibility == "GlowCare");
+        Check(verify.RefundAmount == 20m);
+    }),
     ("suspended and expired-document accounts cannot log in", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("suspended@example.com"));

@@ -12,6 +12,7 @@ public sealed record EmailRequest(string? Email);
 public sealed record RejectRequest(string? Reason);
 public sealed record SuspendRequest(string? Reason);
 public sealed record DocumentExpiryRequest(DateTimeOffset? ExpiresAt);
+public sealed record ComplaintResolutionRequest(string? Classification, string? Reply, string? Decision, decimal? RefundAmount, string? FeeResponsibility);
 public sealed record ComplaintRequest(string? Type, string? Subject, string? Message, Guid? OrderId, Guid? ProductId);
 
 public static class Endpoints
@@ -174,6 +175,8 @@ public static class Endpoints
                 Subject = subject!,
                 Message = message!,
                 CreatedAt = clock.GetUtcNow(),
+                TargetAt = clock.GetUtcNow().AddHours(48),
+                Status = ComplaintStatus.Open,
             });
             await marketplace.SaveAsync(ct);
             return Results.NoContent();
@@ -323,9 +326,52 @@ public static class Endpoints
                     complaint.StoreOwnerId,
                     complaint.DeliveryPersonnelId,
                     complaint.CreatedAt,
+                    complaint.TargetAt,
+                    overdue = complaint.TargetAt < DateTimeOffset.UtcNow && complaint.Status is not (ComplaintStatus.Resolved or ComplaintStatus.Rejected),
+                    status = complaint.Status.ToString(),
+                    complaint.Classification,
+                    reply = complaint.AdminReply,
+                    complaint.Decision,
+                    complaint.RefundAmount,
+                    feeResponsibility = complaint.FeeResponsibility ?? complaint.DeliveryFeeResponsibility,
                 });
             }
             return Results.Ok(result);
+        });
+
+        admin.MapPut("/complaints/{id:guid}", async (
+            Guid id, ComplaintResolutionRequest body, ClaimsPrincipal user,
+            IMarketplaceData marketplace, TimeProvider clock, CancellationToken ct) =>
+        {
+            var errors = new List<Error>();
+            if (body.Classification is not null && (body.Classification.Length > 100 || body.Classification.Trim().Length == 0))
+                errors.Add(new("classification", "invalid_value"));
+            if (body.Reply is not null && (body.Reply.Length > 5000))
+                errors.Add(new("reply", "invalid_value"));
+            if (body.Decision is not null && body.Decision.Length > 100)
+                errors.Add(new("decision", "invalid_value"));
+            if (body.RefundAmount is < 0 or > 100000)
+                errors.Add(new("refundAmount", "invalid_value"));
+            if (body.FeeResponsibility is not null
+                && body.FeeResponsibility is not ("Customer" or "Store" or "GlowCare"))
+                errors.Add(new("feeResponsibility", "invalid_value"));
+            if (errors.Count > 0) return Fail(errors);
+
+            var complaint = await marketplace.FindComplaintAsync(id, ct);
+            if (complaint is null) return Fail([new("", "not_found")]);
+            complaint.Status = string.Equals(body.Decision, "Rejected", StringComparison.OrdinalIgnoreCase)
+                ? ComplaintStatus.Rejected : ComplaintStatus.Resolved;
+            complaint.Classification = body.Classification?.Trim();
+            complaint.AdminReply = body.Reply?.Trim();
+            complaint.Decision = body.Decision?.Trim();
+            complaint.RefundAmount = body.RefundAmount;
+            complaint.FeeResponsibility = body.FeeResponsibility;
+            complaint.DeliveryFeeResponsibility = body.FeeResponsibility;
+            complaint.ResolvedAt = clock.GetUtcNow();
+            complaint.ResolvedBy = user.UserId();
+            complaint.Version = Guid.NewGuid();
+            await marketplace.SaveAsync(ct);
+            return Results.NoContent();
         });
 
         admin.MapGet("/registrations/{id:guid}/documents/{documentId:guid}",

@@ -42,7 +42,7 @@ public sealed class JsonFileDatabase(string? path = null)
         private readonly Dictionary<Guid, DeliveryReview> _deliveryReviews = [];
         private readonly Dictionary<Guid, ProductReview> _productReviews = [];
         private readonly Dictionary<Guid, StoreReview> _storeReviews = [];
-        private readonly Dictionary<Guid, MarketplaceComplaint> _complaints = [];
+        private readonly Dictionary<Guid, (MarketplaceComplaint Entity, Guid? Original)> _complaints = [];
         private readonly Dictionary<Guid, (StoreAlert Entity, Guid? Original)> _storeAlerts = [];
         private readonly Dictionary<Guid, (MarketplaceAlternativeProposal Entity, Guid? Original)> _alternativeProposals = [];
 
@@ -152,7 +152,20 @@ public sealed class JsonFileDatabase(string? path = null)
         {
             lock (db._gate)
                 return Task.FromResult<IReadOnlyList<MarketplaceComplaint>>(db._state.Complaints
-                    .OrderByDescending(c => c.CreatedAt).Select(Clone).ToList());
+                    .OrderBy(c => c.TargetAt == default ? c.CreatedAt.AddHours(48) : c.TargetAt)
+                    .ThenByDescending(c => c.CreatedAt).Select(Clone).ToList());
+        }
+
+        public Task<MarketplaceComplaint?> FindComplaintAsync(Guid id, CancellationToken ct = default)
+        {
+            lock (db._gate)
+            {
+                var found = db._state.Complaints.FirstOrDefault(c => c.Id == id);
+                if (found is null) return Task.FromResult<MarketplaceComplaint?>(null);
+                var copy = Clone(found);
+                _complaints[copy.Id] = (copy, copy.Version);
+                return Task.FromResult<MarketplaceComplaint?>(copy);
+            }
         }
 
         public Task<IReadOnlyList<StoreAlert>> ListStoreAlertsAsync(Guid storeOwnerId, CancellationToken ct = default)
@@ -237,7 +250,7 @@ public sealed class JsonFileDatabase(string? path = null)
         public void Add(DeliveryReview review) => _deliveryReviews[review.Id] = review;
         public void Add(ProductReview review) => _productReviews[review.Id] = review;
         public void Add(StoreReview review) => _storeReviews[review.Id] = review;
-        public void Add(MarketplaceComplaint complaint) => _complaints[complaint.Id] = complaint;
+        public void Add(MarketplaceComplaint complaint) => _complaints[complaint.Id] = (complaint, null);
         public void Add(StoreAlert alert) => _storeAlerts[alert.Id] = (alert, null);
         public void Add(MarketplaceAlternativeProposal proposal) => _alternativeProposals[proposal.Id] = (proposal, null);
 
@@ -325,10 +338,19 @@ public sealed class JsonFileDatabase(string? path = null)
                         throw new ConcurrencyException();
                     next.StoreReviews.Add(Clone(review));
                 }
-                foreach (var complaint in _complaints.Values)
+                foreach (var (id, (complaint, original)) in _complaints)
                 {
-                    if (next.Complaints.Any(c => c.Id == complaint.Id)) throw new ConcurrencyException();
-                    next.Complaints.Add(Clone(complaint));
+                    var index = next.Complaints.FindIndex(c => c.Id == id);
+                    if (original is null)
+                    {
+                        if (index >= 0) throw new ConcurrencyException();
+                        next.Complaints.Add(Clone(complaint));
+                    }
+                    else if (complaint.Version != original)
+                    {
+                        if (index < 0 || next.Complaints[index].Version != original) throw new ConcurrencyException();
+                        next.Complaints[index] = Clone(complaint);
+                    }
                 }
                 foreach (var (id, (entity, original)) in _storeAlerts)
                 {

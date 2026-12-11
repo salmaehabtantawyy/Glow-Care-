@@ -30,6 +30,7 @@ public interface IMarketplaceData
     Task<IReadOnlyList<ProductReview>> ListProductReviewsAsync(Guid productId, CancellationToken ct = default);
     Task<IReadOnlyList<StoreReview>> ListStoreReviewsAsync(Guid storeOwnerId, CancellationToken ct = default);
     Task<IReadOnlyList<MarketplaceComplaint>> ListComplaintsAsync(CancellationToken ct = default);
+    Task<MarketplaceComplaint?> FindComplaintAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<StoreAlert>> ListStoreAlertsAsync(Guid storeOwnerId, CancellationToken ct = default);
     Task<IReadOnlyList<MarketplaceAlternativeProposal>> ListAlternativeProposalsAsync(Guid? orderId = null, Guid? customerId = null, Guid? storeOwnerId = null, CancellationToken ct = default);
     Task<MarketplaceAlternativeProposal?> FindAlternativeProposalAsync(Guid id, CancellationToken ct = default);

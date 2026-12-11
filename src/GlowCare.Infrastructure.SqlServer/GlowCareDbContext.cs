@@ -216,6 +216,13 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.Property(c => c.Type).HasConversion<string>().HasMaxLength(20);
             e.Property(c => c.Subject).HasMaxLength(160);
             e.Property(c => c.Message).HasMaxLength(5000);
+            e.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.Classification).HasMaxLength(100);
+            e.Property(c => c.AdminReply).HasMaxLength(5000);
+            e.Property(c => c.Decision).HasMaxLength(100);
+            e.Property(c => c.RefundAmount).HasPrecision(12, 2);
+            e.Property(c => c.FeeResponsibility).HasMaxLength(30);
+            e.Property(c => c.DeliveryFeeResponsibility).HasMaxLength(30);
             e.Property(c => c.Version).IsConcurrencyToken();
             e.HasOne<MarketplaceOrder>().WithMany().HasForeignKey(c => c.OrderId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(c => c.CustomerId).OnDelete(DeleteBehavior.Restrict);
@@ -310,7 +317,12 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
         AlternativeProposals.FirstOrDefaultAsync(p => p.Id == id, ct);
 
     public async Task<IReadOnlyList<MarketplaceComplaint>> ListComplaintsAsync(CancellationToken ct = default) =>
-        await Complaints.OrderByDescending(c => c.CreatedAt).ToListAsync(ct);
+        await Complaints
+            .OrderBy(c => c.TargetAt == default ? c.CreatedAt.AddHours(48) : c.TargetAt)
+            .ThenByDescending(c => c.CreatedAt).ToListAsync(ct);
+
+    public Task<MarketplaceComplaint?> FindComplaintAsync(Guid id, CancellationToken ct = default) =>
+        Complaints.FirstOrDefaultAsync(c => c.Id == id, ct);
 
     void IGlowCareData.Add(Account account) => Accounts.Add(account);
     void IGlowCareData.Add(OutboxEmail email) => Emails.Add(email);

@@ -53,8 +53,14 @@ interface ManagedAccount {
   documents: { id: string; type: string; fileName: string; expiresAt: string | null }[]
 }
 
-function ComplaintCard({ item }: { item: Complaint }) {
+function ComplaintCard({ item, onDone }: { item: Complaint; onDone: () => void }) {
   const { t, lang } = useI18n()
+  const [classification, setClassification] = useState(item.classification ?? '')
+  const [reply, setReply] = useState(item.reply ?? '')
+  const [decision, setDecision] = useState(item.decision ?? 'Resolved')
+  const [refundAmount, setRefundAmount] = useState(item.refundAmount?.toString() ?? '')
+  const [feeResponsibility, setFeeResponsibility] = useState(item.feeResponsibility ?? '')
+  const [errors, setErrors] = useState<FieldError[]>([])
   const categoryKey: Record<string, Key> = {
     order: 'complaintOrder',
     store: 'complaintStore',
@@ -62,6 +68,19 @@ function ComplaintCard({ item }: { item: Complaint }) {
     product: 'complaintProduct',
     other: 'complaintOther',
   } as const
+  async function resolve() {
+    setErrors([])
+    try {
+      await api(`/admin/complaints/${item.id}`, {
+        classification: classification.trim() || null,
+        reply: reply.trim() || null,
+        decision: decision.trim() || null,
+        refundAmount: refundAmount === '' ? null : Number(refundAmount),
+        feeResponsibility: feeResponsibility || null,
+      }, 'PUT')
+      onDone()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
   return (
     <article className="card complaint-card">
       <div className="complaint-card-heading">
@@ -75,7 +94,19 @@ function ComplaintCard({ item }: { item: Complaint }) {
         <dt>{t('complaintChooseOrder')}</dt><dd><bdi>{item.orderId}</bdi></dd>
         {item.productId && <><dt>{t('complaintChooseProduct')}</dt><dd><bdi>{item.productId}</bdi></dd></>}
         <dt>{t('complaintReceived')}</dt><dd>{new Date(item.createdAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB')}</dd>
+        <dt>{t('resolutionTarget')}</dt><dd>{new Date(item.targetAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB')} · {item.overdue ? t('overdue') : t(item.status as Key)}</dd>
       </dl>
+      <div className="field">
+        <label>{t('classification')}<input value={classification} maxLength={100} onChange={event => setClassification(event.target.value)} /></label>
+        <label>{t('adminReply')}<textarea rows={3} value={reply} maxLength={5000} onChange={event => setReply(event.target.value)} /></label>
+        <label>{t('decision')}<input value={decision} maxLength={100} onChange={event => setDecision(event.target.value)} /></label>
+        <label>{t('refundAmount')}<input type="number" min="0" max="100000" step="0.01" value={refundAmount} onChange={event => setRefundAmount(event.target.value)} /></label>
+        <label>{t('feeResponsibility')}<select value={feeResponsibility} onChange={event => setFeeResponsibility(event.target.value)}>
+          <option value="">—</option><option value="Customer">{t('Customer')}</option><option value="Store">{t('store')}</option><option value="GlowCare">GlowCare</option>
+        </select></label>
+      </div>
+      <Errors errors={errors} />
+      <button className="small" onClick={() => void resolve()}>{t('resolveComplaint')}</button>
     </article>
   )
 }
@@ -171,7 +202,7 @@ export default function Admin({ config }: { config: Config }) {
       {category === 'complaints' && <section id="complaints-panel" className="admin-tab-panel" role="tabpanel" aria-labelledby="complaints-tab">
         {complaints === null && <p>{t('loading')}</p>}
         {complaints?.length === 0 && <p>{t('noComplaints')}</p>}
-        {complaints?.map(complaint => <ComplaintCard key={complaint.id} item={complaint} />)}
+        {complaints?.map(complaint => <ComplaintCard key={complaint.id} item={complaint} onDone={load} />)}
       </section>}
     </section>
   )
