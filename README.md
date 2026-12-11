@@ -23,6 +23,13 @@ ASP.NET Core (.NET 10) API, React + TypeScript front end, EF Core + Azure SQL.
 | A6 Product and store ratings/reviews after receipt | Done |
 | A7 Persisted order-linked complaints | Done |
 | A8 Customer cancellation until courier pickup | Done |
+| B9 Catalog expiry date and persisted store/area delivery fees | Done |
+| B10 Store alerts, mark-ready flow and alternative proposals | Done |
+| C11 Courier picked-up/in-transit/arrived status updates | Done |
+| C12 Delivery failure/return exceptions and administrator resolution | Done |
+| D13 Account listing, suspension/reactivation and expiry suspension | Done |
+| D14 Complaint queue, 48-hour target, classification, reply and decision | Done |
+| D15 Filterable administrator order monitoring | Done |
 | Store inventory, low-stock alerts and checkout | Local MVP |
 | Courier order claiming, area coverage, GPS tracking and chat | Local MVP |
 | Customer delivery details, order history and courier reviews | Local MVP |
@@ -37,7 +44,7 @@ Development creates demo customer/store/delivery accounts and inventory on start
 
 | Part | Status |
 |---|---|
-| Core logic | 15 tests pass, including concurrent stock/order persistence |
+| Core logic | 29 tests pass, including concurrent stock/order persistence |
 | API and React app | JSON-store and SQL Server builds pass; React type-check/build passes |
 | `GlowCare.Infrastructure.SqlServer` (EF Core) | Existing migrations applied to local SQL Server Express; not applied to a live or production database |
 | `infra/main.bicep` | **Not validated or deployed** |
@@ -152,6 +159,12 @@ All are settings under `GlowCare` or `Limits`, or easy to change.
 - The first administrator is created from configuration.
 - The areas in `appsettings.Development.json` are placeholders.
 - A store's default delivery fee and estimated time apply unless it defines an area override. The checkout recomputes fees from persisted store settings and adds them to the merchandise subtotal.
+- Product expiry is stored as an optional UTC date/time and expired products are excluded from checkout.
+- Store alerts are persisted in-app records; new orders also create an outbox email for the store owner. Alternative proposals require the customer to accept or decline, and acceptance replaces the unavailable item.
+- Courier failures record a reason and exception time. Administrators can reschedule, return, refund or cancel the remaining delivery step and retain a recorded decision.
+- Suspended accounts may not log in or operate. Administrators record a reason; expired account documents can automatically suspend a store or courier account.
+- Complaints target resolution within 48 hours. The queue is ordered by target time, with overdue records retained as such until resolved or rejected.
+- Administrator order monitoring filters by destination area, order status and created date, and includes customer, store and courier names.
 
 ## Open questions
 

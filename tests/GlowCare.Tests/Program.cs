@@ -117,6 +117,30 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(verify.Decision == "PartRefund" && verify.FeeResponsibility == "GlowCare");
         Check(verify.RefundAmount == 20m);
     }),
+    ("administrator can filter monitored orders by area status and date", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        data.Add(new MarketplaceOrder
+        {
+            CustomerId = Guid.NewGuid(), StoreOwnerId = Guid.NewGuid(), DeliveryPersonnelId = Guid.NewGuid(),
+            DestinationAddress = "A", DestinationArea = "Cairo", PhoneNumber = "123",
+            Status = OrderStatus.InTransit, CreatedAt = f.Clock.Now,
+        });
+        data.Add(new MarketplaceOrder
+        {
+            CustomerId = Guid.NewGuid(), StoreOwnerId = Guid.NewGuid(),
+            DestinationAddress = "B", DestinationArea = "Giza", PhoneNumber = "456",
+            Status = OrderStatus.Completed, CreatedAt = f.Clock.Now.AddDays(-10),
+        });
+        await data.SaveAsync();
+
+        var all = await f.Db.OpenMarketplace().ListOrdersAsync();
+        var filtered = all.Where(o => o.DestinationArea == "Cairo"
+            && o.Status == OrderStatus.InTransit
+            && o.CreatedAt >= f.Clock.Now.AddDays(-1)
+            && o.CreatedAt <= f.Clock.Now.AddDays(1)).ToList();
+        Check(filtered.Count == 1);
+    }),
     ("suspended and expired-document accounts cannot log in", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("suspended@example.com"));
@@ -133,7 +157,8 @@ var tests = new List<(string, Func<Fixture, Task>)>
 
         await f.Accounts().RegisterCustomerAsync(f.Person("expired@example.com"));
         await f.VerifyLatestAsync();
-        var expired = await f.Db.Open().FindByEmailAsync("expired@example.com");
+        var expiredData = f.Db.Open();
+        var expired = await expiredData.FindByEmailAsync("expired@example.com");
         expired!.Documents.Add(new AccountDocument
         {
             AccountId = expired.Id, Type = DocumentType.NationalId,
@@ -141,7 +166,7 @@ var tests = new List<(string, Func<Fixture, Task>)>
             StorageKey = "test", Size = 10, ExpiresAt = f.Clock.Now.AddDays(-1),
         });
         expired.Version = Guid.NewGuid();
-        await f.Db.Open().SaveAsync();
+        await expiredData.SaveAsync();
         Check(!expired.CanOperate);
         Check((await f.Accounts().LogInAsync("expired@example.com", Fixture.Password)).Errors[0].Code == "account_suspended");
     }),

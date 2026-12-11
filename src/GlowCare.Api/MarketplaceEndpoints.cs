@@ -699,6 +699,42 @@ public static class MarketplaceEndpoints
             return Results.NoContent();
         }).RequireAuthorization();
         var administrator = api.MapGroup("/admin").RequireAuthorization("Administrator");
+        administrator.MapGet("/orders", async (
+            string? area, string? status, DateTimeOffset? from, DateTimeOffset? to,
+            IMarketplaceData data, IGlowCareData accounts, CancellationToken ct) =>
+        {
+            var orders = await data.ListOrdersAsync(ct: ct);
+            if (!string.IsNullOrWhiteSpace(area))
+                orders = orders.Where(o => o.DestinationArea.Contains(area.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            if (Enum.TryParse<OrderStatus>(status, ignoreCase: true, out var parsedStatus))
+                orders = orders.Where(o => o.Status == parsedStatus).ToList();
+            if (from.HasValue) orders = orders.Where(o => o.CreatedAt >= from.Value).ToList();
+            if (to.HasValue) orders = orders.Where(o => o.CreatedAt <= to.Value).ToList();
+            var result = new List<object>();
+            foreach (var order in orders)
+            {
+                var customer = await accounts.FindByIdAsync(order.CustomerId, ct);
+                var store = await accounts.FindByIdAsync(order.StoreOwnerId, ct);
+                var courier = order.DeliveryPersonnelId is { } courierId
+                    ? await accounts.FindByIdAsync(courierId, ct) : null;
+                result.Add(new
+                {
+                    order.Id,
+                    status = order.Status.ToString(),
+                    order.DestinationArea,
+                    order.CreatedAt,
+                    customer = customer?.Name ?? "Customer",
+                    customerEmail = customer?.Email,
+                    store = store?.StoreName ?? store?.Name ?? "Store",
+                    courier = courier?.Name,
+                    order.DeliveryFee,
+                    total = order.Items.Sum(i => i.UnitPrice * i.Quantity) + order.DeliveryFee,
+                    order.DeliveryExceptionReason,
+                    deliveryResolutionStatus = order.DeliveryResolutionStatus.ToString(),
+                });
+            }
+            return Results.Ok(result);
+        });
         administrator.MapPut("/orders/{id:guid}/cancellation", async (
             Guid id, AdminCancellationRequest body, IMarketplaceData data, CancellationToken ct) =>
         {

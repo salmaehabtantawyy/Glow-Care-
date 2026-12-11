@@ -53,6 +53,13 @@ interface ManagedAccount {
   documents: { id: string; type: string; fileName: string; expiresAt: string | null }[]
 }
 
+interface MonitoredOrder {
+  id: string; status: string; destinationArea: string; createdAt: string
+  customer: string; customerEmail: string | null; store: string; courier: string | null
+  deliveryFee: number; total: number; deliveryExceptionReason: string | null
+  deliveryResolutionStatus: string
+}
+
 function ComplaintCard({ item, onDone }: { item: Complaint; onDone: () => void }) {
   const { t, lang } = useI18n()
   const [classification, setClassification] = useState(item.classification ?? '')
@@ -116,13 +123,19 @@ export default function Admin({ config }: { config: Config }) {
   const [items, setItems] = useState<Registration[] | null>(null)
   const [complaints, setComplaints] = useState<Complaint[] | null>(null)
   const [accounts, setAccounts] = useState<ManagedAccount[] | null>(null)
+  const [monitoredOrders, setMonitoredOrders] = useState<MonitoredOrder[] | null>(null)
+  const [areaFilter, setAreaFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [fromFilter, setFromFilter] = useState('')
+  const [toFilter, setToFilter] = useState('')
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [category, setCategory] = useState<'stores' | 'delivery' | 'accounts' | 'complaints'>('stores')
+  const [category, setCategory] = useState<'stores' | 'delivery' | 'accounts' | 'complaints' | 'orders'>('stores')
   const load = useCallback(() => {
     setErrors([])
     api<Registration[]>('/admin/registrations').then(setItems).catch(e => setErrors(current => [...current, ...toErrors(e)]))
     api<Complaint[]>('/admin/complaints').then(setComplaints).catch(e => setErrors(current => [...current, ...toErrors(e)]))
     api<ManagedAccount[]>('/admin/accounts').then(setAccounts).catch(e => setErrors(current => [...current, ...toErrors(e)]))
+    api<MonitoredOrder[]>('/admin/orders').then(setMonitoredOrders).catch(e => setErrors(current => [...current, ...toErrors(e)]))
   }, [])
   useEffect(load, [load])
   const storeRequests = items?.filter(item => item.role === 'StoreOwner') ?? []
@@ -141,6 +154,35 @@ export default function Admin({ config }: { config: Config }) {
     try {
       await api(`/admin/accounts/${account.id}/reactivate`, {})
       load()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
+  async function filterOrders() {
+    const params = new URLSearchParams()
+    if (areaFilter.trim()) params.set('area', areaFilter.trim())
+    if (statusFilter.trim()) params.set('status', statusFilter.trim())
+    if (fromFilter) params.set('from', new Date(fromFilter).toISOString())
+    if (toFilter) params.set('to', new Date(toFilter).toISOString())
+    try {
+      setMonitoredOrders(await api<MonitoredOrder[]>(`/admin/orders${params.size ? `?${params}` : ''}`))
+      setErrors([])
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
+  async function resolveDelivery(order: MonitoredOrder) {
+    const status = window.prompt(t('deliveryResolutionStatus'), 'ReturnedToStore')
+    if (!status) return
+    const note = window.prompt(t('deliveryResolutionNote')) ?? undefined
+    const refundText = window.prompt(t('refundAmount')) ?? ''
+    const fee = window.prompt(t('feeResponsibility'), 'GlowCare') ?? undefined
+    try {
+      await api(`/admin/orders/${order.id}/delivery-resolution`, {
+        status,
+        note,
+        refundAmount: refundText === '' ? null : Number(refundText),
+        deliveryFeeResponsibility: fee || null,
+      }, 'PUT')
+      await filterOrders()
     } catch (error) { setErrors(toErrors(error)) }
   }
 
@@ -163,6 +205,10 @@ export default function Admin({ config }: { config: Config }) {
         <button id="accounts-tab" role="tab" aria-selected={category === 'accounts'}
           aria-controls="accounts-panel" onClick={() => setCategory('accounts')}>
           {t('accounts')} <span className="admin-tab-count">{accounts === null ? '…' : accounts.length}</span>
+        </button>
+        <button id="orders-tab" role="tab" aria-selected={category === 'orders'}
+          aria-controls="orders-panel" onClick={() => setCategory('orders')}>
+          {t('orderMonitoring')} <span className="admin-tab-count">{monitoredOrders === null ? '…' : monitoredOrders.length}</span>
         </button>
         <button id="complaints-tab" role="tab" aria-selected={category === 'complaints'}
           aria-controls="complaints-panel" onClick={() => setCategory('complaints')}>
@@ -196,6 +242,33 @@ export default function Admin({ config }: { config: Config }) {
             {account.isSuspended
               ? <button className="small" onClick={() => void reactivateAccount(account)}>{t('reactivate')}</button>
               : <button className="small secondary" onClick={() => void suspendAccount(account)}>{t('suspend')}</button>}
+          </article>
+        ))}
+      </section>}
+      {category === 'orders' && <section id="orders-panel" className="admin-tab-panel" role="tabpanel" aria-labelledby="orders-tab">
+        <div className="field">
+          <label>{t('area')}<input value={areaFilter} onChange={event => setAreaFilter(event.target.value)} /></label>
+          <label>{t('status')}<input value={statusFilter} onChange={event => setStatusFilter(event.target.value)} /></label>
+          <label>{t('fromDate')}<input type="date" value={fromFilter} onChange={event => setFromFilter(event.target.value)} /></label>
+          <label>{t('toDate')}<input type="date" value={toFilter} onChange={event => setToFilter(event.target.value)} /></label>
+          <button className="small" onClick={() => void filterOrders()}>{t('applyFilters')}</button>
+        </div>
+        {monitoredOrders === null && <p>{t('loading')}</p>}
+        {monitoredOrders?.map(order => (
+          <article className="card" key={order.id}>
+            <h2><bdi>{order.id}</bdi></h2>
+            <dl>
+              <dt>{t('status')}</dt><dd>{t(order.status as Key)}</dd>
+              <dt>{t('area')}</dt><dd>{order.destinationArea}</dd>
+              <dt>{t('customer')}</dt><dd>{order.customer}</dd>
+              <dt>{t('store')}</dt><dd>{order.store}</dd>
+              <dt>{t('courier')}</dt><dd>{order.courier ?? '—'}</dd>
+              <dt>{t('orderTotal')}</dt><dd>{order.total.toFixed(2)} {t('currency')}</dd>
+              {order.deliveryExceptionReason && <><dt>{t('deliveryFailed')}</dt><dd>{order.deliveryExceptionReason}</dd></>}
+              <dt>{t('deliveryResolution')}</dt><dd>{order.deliveryResolutionStatus}</dd>
+              <dt>{t('complaintReceived')}</dt><dd>{new Date(order.createdAt).toLocaleString()}</dd>
+            </dl>
+            {order.deliveryExceptionReason && <button className="small" onClick={() => void resolveDelivery(order)}>{t('resolveDelivery')}</button>}
           </article>
         ))}
       </section>}
