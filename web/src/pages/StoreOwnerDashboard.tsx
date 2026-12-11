@@ -5,13 +5,17 @@ import { Errors } from '../ui'
 
 interface StoreOrder {
   id: string; status: string; destinationArea: string; createdAt: string; total: number
-  items: { productName: string; quantity: number; unitPrice: number }[]
+  items: { productId: string; productName: string; quantity: number; unitPrice: number }[]
 }
 
 interface DeliverySettings {
   defaultDeliveryFee: number
   defaultDeliveryTimeMinutes: number
   areaFees: { areaCode: string; fee: number; estimatedDeliveryMinutes: number }[]
+}
+
+interface StoreAlert {
+  id: string; type: string; orderId: string | null; message: string; isRead: boolean; createdAt: string
 }
 
 const emptyProduct: ProductInput = {
@@ -33,17 +37,21 @@ export default function StoreOwnerDashboard({ config }: { config: Config }) {
   const [uploadingImagesFor, setUploadingImagesFor] = useState<string | null>(null)
   const [deliverySettings, setDeliverySettings] = useState<DeliverySettings | null>(null)
   const [areaFees, setAreaFees] = useState<Record<string, { fee: number; minutes: number }>>({})
+  const [alerts, setAlerts] = useState<StoreAlert[]>([])
+  const [alternativeIds, setAlternativeIds] = useState<Record<string, string>>({})
 
   async function refresh() {
     try {
-      const [items, storeOrders, settings] = await Promise.all([
+      const [items, storeOrders, settings, storeAlerts] = await Promise.all([
         api<DemoProduct[]>('/store/products'),
         api<StoreOrder[]>('/store/orders'),
         api<DeliverySettings>('/store/delivery-settings'),
+        api<StoreAlert[]>('/store/alerts'),
       ])
       setProducts(items)
       setOrders(storeOrders)
       setDeliverySettings(settings)
+      setAlerts(storeAlerts)
       setAreaFees(Object.fromEntries(settings.areaFees.map(item => [item.areaCode, { fee: item.fee, minutes: item.estimatedDeliveryMinutes }])))
       setStockEdits(Object.fromEntries(items.map(item => [item.id, item.quantity])))
       setErrors([])
@@ -131,12 +139,38 @@ export default function StoreOwnerDashboard({ config }: { config: Config }) {
     } catch (error) { setErrors(toErrors(error)) }
   }
 
+  async function markAlertRead(id: string) {
+    try {
+      await api(`/store/alerts/${id}/read`, {})
+      await refresh()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
+  async function proposeAlternative(orderId: string, unavailableProductId: string) {
+    const alternativeProductId = alternativeIds[`${orderId}:${unavailableProductId}`]?.trim()
+    if (!alternativeProductId) return
+    try {
+      await api(`/store/orders/${orderId}/alternative`, { unavailableProductId, alternativeProductId })
+      await refresh()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
   return (
     <section className="store-dashboard">
       <div className="customer-page-heading"><div><p className="eyebrow">{t('storeDashboard')}</p><h1>{t('manageShop')}</h1></div>
         <button className="secondary small" onClick={() => void refresh()}>{t('refresh')}</button>
       </div>
       <Errors errors={errors} />
+      <section className="settings-card">
+        <h2>{t('storeAlerts')}</h2>
+        {alerts.length === 0 ? <p>{t('noStoreAlerts')}</p> : alerts.map(alert => (
+          <article className="store-order" key={alert.id}>
+            <strong>{t(alert.type === 'NewOrder' ? 'newOrderAlert' : alert.type === 'AlternativeAccepted' ? 'alternativeAccepted' : 'alternativeDeclined')}</strong>
+            <p>{alert.message}</p>
+            {!alert.isRead && <button className="small secondary" onClick={() => void markAlertRead(alert.id)}>{t('markRead')}</button>}
+          </article>
+        ))}
+      </section>
       <section className="settings-card">
         <h2>{t('inventory')}</h2>
         {products.length === 0 && <p>{t('noProducts')}</p>}
@@ -243,7 +277,14 @@ export default function StoreOwnerDashboard({ config }: { config: Config }) {
         {orders.length === 0 ? <p>{t('noStoreOrders')}</p> : orders.map(order => (
           <article className="store-order" key={order.id}>
             <strong>{t(order.status as Key)}</strong> · {order.destinationArea} · {new Date(order.createdAt).toLocaleString()}
-            <ul>{order.items.map(item => <li key={item.productName}>{item.productName} × {item.quantity}</li>)}</ul>
+            <ul>{order.items.map(item => <li key={item.productId}>
+              {item.productName} × {item.quantity}
+              <label>{t('alternativeProductId')}
+                <input value={alternativeIds[`${order.id}:${item.productId}`] ?? ''}
+                  onChange={event => setAlternativeIds(current => ({ ...current, [`${order.id}:${item.productId}`]: event.target.value }))} />
+              </label>
+              <button className="small secondary" onClick={() => void proposeAlternative(order.id, item.productId)}>{t('proposeAlternative')}</button>
+            </li>)}</ul>
             <strong>{order.total.toFixed(2)} {t('currency')}</strong>
             {order.status === 'Confirmed' && <button className="small" onClick={() => void setOrderStatus(order.id, 'Preparing')}>{t('preparingOrder')}</button>}
             {order.status === 'Preparing' && <button className="small" onClick={() => void setOrderStatus(order.id, 'ReadyForPickup')}>{t('readyForPickup')}</button>}

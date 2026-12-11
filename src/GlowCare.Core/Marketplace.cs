@@ -105,6 +105,36 @@ public sealed class OrderChatMessage
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+public enum StoreAlertType { NewOrder, AlternativeAccepted, AlternativeDeclined }
+
+public sealed class StoreAlert
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid StoreOwnerId { get; set; }
+    public Guid? OrderId { get; set; }
+    public StoreAlertType Type { get; set; }
+    public required string Message { get; set; }
+    public bool IsRead { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid Version { get; set; } = Guid.NewGuid();
+}
+
+public enum AlternativeProposalStatus { Proposed, Accepted, Declined }
+
+public sealed class MarketplaceAlternativeProposal
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrderId { get; set; }
+    public Guid StoreOwnerId { get; set; }
+    public Guid CustomerId { get; set; }
+    public Guid UnavailableProductId { get; set; }
+    public Guid AlternativeProductId { get; set; }
+    public AlternativeProposalStatus Status { get; set; } = AlternativeProposalStatus.Proposed;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? RespondedAt { get; set; }
+    public Guid Version { get; set; } = Guid.NewGuid();
+}
+
 public sealed class DeliveryReview
 {
     public Guid Id { get; set; } = Guid.NewGuid();

@@ -67,6 +67,30 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check((await verify.FindProductAsync(productId))!.Quantity == 0);
         Check((await verify.ListOrdersAsync()).Count == 1);
     }),
+    ("store alert and customer alternative proposal persist", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var storeId = Guid.NewGuid();
+        var customerId = Guid.NewGuid();
+        var orderId = Guid.NewGuid();
+        data.Add(new StoreAlert
+        {
+            StoreOwnerId = storeId, OrderId = orderId, Type = StoreAlertType.NewOrder,
+            Message = "New order", CreatedAt = f.Clock.Now,
+        });
+        data.Add(new MarketplaceAlternativeProposal
+        {
+            OrderId = orderId, StoreOwnerId = storeId, CustomerId = customerId,
+            UnavailableProductId = Guid.NewGuid(), AlternativeProductId = Guid.NewGuid(),
+            Status = AlternativeProposalStatus.Proposed, CreatedAt = f.Clock.Now,
+        });
+        await data.SaveAsync();
+
+        var verify = f.Db.OpenMarketplace();
+        Check((await verify.ListStoreAlertsAsync(storeId)).Count == 1);
+        var proposal = (await verify.ListAlternativeProposalsAsync(orderId: orderId, customerId: customerId))[0];
+        Check(proposal.Status == AlternativeProposalStatus.Proposed);
+    }),
     ("catalog product expiry date persists", async f =>
     {
         var data = f.Db.OpenMarketplace();

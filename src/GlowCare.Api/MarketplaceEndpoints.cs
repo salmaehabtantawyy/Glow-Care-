@@ -25,6 +25,7 @@ public sealed record OrderStatusRequest(string? Status, string? Note);
 /// <summary>Store-wide default and optional area-specific delivery pricing.</summary>
 public sealed record DeliveryAreaFeeRequest(string? AreaCode, decimal Fee, int EstimatedDeliveryMinutes);
 public sealed record StoreDeliverySettingsRequest(decimal DefaultFee, int DefaultEstimatedDeliveryMinutes, IReadOnlyList<DeliveryAreaFeeRequest>? AreaFees);
+public sealed record AlternativeProposalRequest(Guid UnavailableProductId, Guid AlternativeProductId);
 
 /// <summary>Product inventory visible to a store owner or customer.</summary>
 public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, string NameAr, string Brand, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, DateTimeOffset? ExpiryDate, bool IsAvailable, IReadOnlyList<ProductImageResponse> Images);
@@ -57,7 +58,7 @@ public static class MarketplaceEndpoints
             return Results.Ok(orders.Select(o => new
             {
                 o.Id, status = o.Status.ToString(), o.DestinationArea, o.CreatedAt, o.DeliveredAt,
-                items = o.Items.Select(i => new { i.ProductName, i.Quantity, i.UnitPrice }),
+                items = o.Items.Select(i => new { i.ProductId, i.ProductName, i.Quantity, i.UnitPrice }),
                 subtotal = o.Items.Sum(i => i.UnitPrice * i.Quantity),
                 o.DeliveryFee, o.EstimatedDeliveryTimeMinutes,
                 total = o.Items.Sum(i => i.UnitPrice * i.Quantity) + o.DeliveryFee,
@@ -83,6 +84,45 @@ public static class MarketplaceEndpoints
                 || status == OrderStatus.ReadyForPickup && order.Status != OrderStatus.Preparing)
                 return Endpoints.Fail([new("", "order_unavailable")]);
             AddStatus(order, status, user.UserId(), CleanStatusNote(body.Note, status), clock.GetUtcNow());
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
+        store.MapGet("/alerts", async (ClaimsPrincipal user, IMarketplaceData data, CancellationToken ct) =>
+            Results.Ok((await data.ListStoreAlertsAsync(user.UserId(), ct)).Select(a => new
+            {
+                a.Id, type = a.Type.ToString(), a.OrderId, a.Message, a.IsRead, a.CreatedAt,
+            })));
+        store.MapPost("/alerts/{id:guid}/read", async (Guid id, ClaimsPrincipal user, IMarketplaceData data, CancellationToken ct) =>
+        {
+            var alert = (await data.ListStoreAlertsAsync(user.UserId(), ct)).FirstOrDefault(a => a.Id == id);
+            if (alert is null) return Endpoints.Fail([new("", "not_found")]);
+            alert.IsRead = true;
+            alert.Version = Guid.NewGuid();
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
+        store.MapPost("/orders/{id:guid}/alternative", async (
+            Guid id, AlternativeProposalRequest body, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null || order.StoreOwnerId != user.UserId())
+                return Endpoints.Fail([new("", "not_found")]);
+            if (!order.Items.Any(i => i.ProductId == body.UnavailableProductId))
+                return Endpoints.Fail([new("unavailableProductId", "not_found")]);
+            var alternative = await data.FindProductAsync(body.AlternativeProductId, ct);
+            if (alternative is null || alternative.StoreOwnerId != user.UserId() || !alternative.IsAvailable || alternative.Quantity < 1)
+                return Endpoints.Fail([new("alternativeProductId", "stock_unavailable")]);
+            data.Add(new MarketplaceAlternativeProposal
+            {
+                OrderId = order.Id,
+                StoreOwnerId = user.UserId(),
+                CustomerId = order.CustomerId,
+                UnavailableProductId = body.UnavailableProductId,
+                AlternativeProductId = body.AlternativeProductId,
+                Status = AlternativeProposalStatus.Proposed,
+                CreatedAt = clock.GetUtcNow(),
+            });
             await data.SaveAsync(ct);
             return Results.NoContent();
         });
@@ -282,6 +322,25 @@ public static class MarketplaceEndpoints
                 }).ToList();
                 AddStatus(order, OrderStatus.Confirmed, user.UserId(), "Order confirmed", now);
                 orders.Add(order);
+                data.Add(new StoreAlert
+                {
+                    StoreOwnerId = group.Key,
+                    OrderId = order.Id,
+                    Type = StoreAlertType.NewOrder,
+                    Message = $"New order {order.Id}",
+                    CreatedAt = now,
+                });
+                if (owner is not null)
+                {
+                    accounts.Add(new OutboxEmail
+                    {
+                        To = owner.Email,
+                        Subject = "New GlowCare order",
+                        Body = $"A new order {order.Id} was placed. Open GlowCare to prepare it.",
+                        CreatedAt = now,
+                        NextAttemptAt = now,
+                    });
+                }
             }
 
             foreach (var (product, quantity) in products)
@@ -292,6 +351,7 @@ public static class MarketplaceEndpoints
             }
             foreach (var order in orders) data.Add(order);
             await data.SaveAsync(ct);
+            await accounts.SaveAsync(ct);
             var responses = new List<OrderResponse>();
             foreach (var order in orders)
             {
@@ -304,6 +364,99 @@ public static class MarketplaceEndpoints
         {
             var orders = await data.ListOrdersAsync(customerId: user.UserId(), ct: ct);
             return Results.Ok(await Responses(orders, accounts, ct));
+        });
+        customer.MapGet("/orders/{id:guid}/alternatives", async (
+            Guid id, ClaimsPrincipal user, IMarketplaceData data, CancellationToken ct) =>
+        {
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null || order.CustomerId != user.UserId()) return Endpoints.Fail([new("", "not_found")]);
+            var proposals = await data.ListAlternativeProposalsAsync(orderId: id, customerId: user.UserId(), ct: ct);
+            var result = new List<object>();
+            foreach (var proposal in proposals)
+            {
+                var unavailable = await data.FindProductAsync(proposal.UnavailableProductId, ct);
+                var alternative = await data.FindProductAsync(proposal.AlternativeProductId, ct);
+                result.Add(new
+                {
+                    proposal.Id,
+                    unavailableProductId = proposal.UnavailableProductId,
+                    unavailableProductName = unavailable?.Name,
+                    alternativeProductId = proposal.AlternativeProductId,
+                    alternativeProductName = alternative?.Name,
+                    alternativePrice = alternative?.Price,
+                    status = proposal.Status.ToString(),
+                    proposal.CreatedAt,
+                    proposal.RespondedAt,
+                });
+            }
+            return Results.Ok(result);
+        });
+        customer.MapPost("/orders/{id:guid}/alternatives/{proposalId:guid}/accept", async (
+            Guid id, Guid proposalId, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            var order = await data.FindOrderAsync(id, ct);
+            var proposal = await data.FindAlternativeProposalAsync(proposalId, ct);
+            if (order is null || order.CustomerId != user.UserId() || proposal is null
+                || proposal.OrderId != id || proposal.CustomerId != user.UserId()
+                || proposal.Status != AlternativeProposalStatus.Proposed)
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            var alternative = await data.FindProductAsync(proposal.AlternativeProductId, ct);
+            var unavailable = await data.FindProductAsync(proposal.UnavailableProductId, ct);
+            var line = order.Items.FirstOrDefault(i => i.ProductId == proposal.UnavailableProductId);
+            if (alternative is null || !alternative.IsAvailable || alternative.Quantity < (line?.Quantity ?? 1))
+                return Endpoints.Fail([new("alternativeProductId", "stock_unavailable")]);
+            if (line is null) return Endpoints.Fail([new("unavailableProductId", "not_found")]);
+
+            alternative.Quantity -= line.Quantity;
+            alternative.IsAvailable = alternative.Quantity > 0;
+            alternative.Version = Guid.NewGuid();
+            if (unavailable is not null)
+            {
+                unavailable.Quantity += line.Quantity;
+                unavailable.IsAvailable = true;
+                unavailable.Version = Guid.NewGuid();
+            }
+            line.ProductId = alternative.Id;
+            line.ProductName = alternative.Name;
+            line.UnitPrice = alternative.Price;
+            proposal.Status = AlternativeProposalStatus.Accepted;
+            proposal.RespondedAt = clock.GetUtcNow();
+            proposal.Version = Guid.NewGuid();
+            data.Add(new StoreAlert
+            {
+                StoreOwnerId = proposal.StoreOwnerId,
+                OrderId = order.Id,
+                Type = StoreAlertType.AlternativeAccepted,
+                Message = "Customer accepted the proposed alternative",
+                CreatedAt = clock.GetUtcNow(),
+            });
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
+        customer.MapPost("/orders/{id:guid}/alternatives/{proposalId:guid}/decline", async (
+            Guid id, Guid proposalId, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            var order = await data.FindOrderAsync(id, ct);
+            var proposal = await data.FindAlternativeProposalAsync(proposalId, ct);
+            if (order is null || order.CustomerId != user.UserId() || proposal is null
+                || proposal.OrderId != id || proposal.CustomerId != user.UserId()
+                || proposal.Status != AlternativeProposalStatus.Proposed)
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            proposal.Status = AlternativeProposalStatus.Declined;
+            proposal.RespondedAt = clock.GetUtcNow();
+            proposal.Version = Guid.NewGuid();
+            data.Add(new StoreAlert
+            {
+                StoreOwnerId = proposal.StoreOwnerId,
+                OrderId = order.Id,
+                Type = StoreAlertType.AlternativeDeclined,
+                Message = "Customer declined the proposed alternative",
+                CreatedAt = clock.GetUtcNow(),
+            });
+            await data.SaveAsync(ct);
+            return Results.NoContent();
         });
         customer.MapPost("/orders/{id:guid}/confirm-received", async (
             Guid id, ClaimsPrincipal user, IMarketplaceData data, TimeProvider clock, CancellationToken ct) =>

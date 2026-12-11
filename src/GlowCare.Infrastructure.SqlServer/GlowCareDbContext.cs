@@ -20,6 +20,8 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
     public DbSet<ProductReview> ProductReviews => Set<ProductReview>();
     public DbSet<StoreReview> StoreReviews => Set<StoreReview>();
     public DbSet<MarketplaceComplaint> Complaints => Set<MarketplaceComplaint>();
+    public DbSet<StoreAlert> StoreAlerts => Set<StoreAlert>();
+    public DbSet<MarketplaceAlternativeProposal> AlternativeProposals => Set<MarketplaceAlternativeProposal>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -186,6 +188,23 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.HasIndex(r => r.StoreOwnerId);
             e.HasIndex(r => r.OrderId).IsUnique();
         });
+        model.Entity<StoreAlert>(e =>
+        {
+            e.HasKey(a => a.Id);
+            e.Property(a => a.Id).ValueGeneratedNever();
+            e.Property(a => a.Type).HasConversion<string>().HasMaxLength(30);
+            e.Property(a => a.Message).HasMaxLength(1000);
+            e.Property(a => a.Version).IsConcurrencyToken();
+            e.HasIndex(a => new { a.StoreOwnerId, a.IsRead, a.CreatedAt });
+        });
+        model.Entity<MarketplaceAlternativeProposal>(e =>
+        {
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).ValueGeneratedNever();
+            e.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(p => p.Version).IsConcurrencyToken();
+            e.HasIndex(p => new { p.OrderId, p.Status });
+        });
         model.Entity<MarketplaceComplaint>(e =>
         {
             e.HasKey(c => c.Id);
@@ -263,6 +282,22 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
     public async Task<IReadOnlyList<StoreReview>> ListStoreReviewsAsync(Guid storeOwnerId, CancellationToken ct = default) =>
         await StoreReviews.Where(r => r.StoreOwnerId == storeOwnerId).OrderByDescending(r => r.CreatedAt).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<StoreAlert>> ListStoreAlertsAsync(Guid storeOwnerId, CancellationToken ct = default) =>
+        await StoreAlerts.Where(a => a.StoreOwnerId == storeOwnerId).OrderByDescending(a => a.CreatedAt).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<MarketplaceAlternativeProposal>> ListAlternativeProposalsAsync(
+        Guid? orderId = null, Guid? customerId = null, Guid? storeOwnerId = null, CancellationToken ct = default)
+    {
+        var query = AlternativeProposals.AsQueryable();
+        if (orderId is not null) query = query.Where(p => p.OrderId == orderId);
+        if (customerId is not null) query = query.Where(p => p.CustomerId == customerId);
+        if (storeOwnerId is not null) query = query.Where(p => p.StoreOwnerId == storeOwnerId);
+        return await query.OrderByDescending(p => p.CreatedAt).ToListAsync(ct);
+    }
+
+    public Task<MarketplaceAlternativeProposal?> FindAlternativeProposalAsync(Guid id, CancellationToken ct = default) =>
+        AlternativeProposals.FirstOrDefaultAsync(p => p.Id == id, ct);
+
     public async Task<IReadOnlyList<MarketplaceComplaint>> ListComplaintsAsync(CancellationToken ct = default) =>
         await Complaints.OrderByDescending(c => c.CreatedAt).ToListAsync(ct);
 
@@ -275,6 +310,8 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
     void IMarketplaceData.Add(ProductReview review) => ProductReviews.Add(review);
     void IMarketplaceData.Add(StoreReview review) => StoreReviews.Add(review);
     void IMarketplaceData.Add(MarketplaceComplaint complaint) => Complaints.Add(complaint);
+    void IMarketplaceData.Add(StoreAlert alert) => StoreAlerts.Add(alert);
+    void IMarketplaceData.Add(MarketplaceAlternativeProposal proposal) => AlternativeProposals.Add(proposal);
 
     async Task IGlowCareData.SaveAsync(CancellationToken ct)
     {

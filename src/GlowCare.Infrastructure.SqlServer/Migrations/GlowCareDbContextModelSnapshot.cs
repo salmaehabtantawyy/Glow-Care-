@@ -196,6 +196,48 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.ToTable("DeliveryReviews");
                 });
 
+            modelBuilder.Entity("GlowCare.Core.MarketplaceAlternativeProposal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AlternativeProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("RespondedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("StoreOwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UnavailableProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId", "Status");
+
+                    b.ToTable("AlternativeProposals");
+                });
+
             modelBuilder.Entity("GlowCare.Core.MarketplaceComplaint", b =>
                 {
                     b.Property<Guid>("Id")
@@ -640,6 +682,44 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                         .IsUnique();
 
                     b.ToTable("ProductReviews");
+                });
+
+            modelBuilder.Entity("GlowCare.Core.StoreAlert", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StoreOwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreOwnerId", "IsRead", "CreatedAt");
+
+                    b.ToTable("StoreAlerts");
                 });
 
             modelBuilder.Entity("GlowCare.Core.StoreAreaDeliveryFee", b =>

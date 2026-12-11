@@ -18,6 +18,8 @@ public sealed class JsonFileDatabase(string? path = null)
         public List<ProductReview> ProductReviews { get; set; } = [];
         public List<StoreReview> StoreReviews { get; set; } = [];
         public List<MarketplaceComplaint> Complaints { get; set; } = [];
+        public List<StoreAlert> StoreAlerts { get; set; } = [];
+        public List<MarketplaceAlternativeProposal> AlternativeProposals { get; set; } = [];
     }
 
     private readonly object _gate = new();
@@ -41,6 +43,8 @@ public sealed class JsonFileDatabase(string? path = null)
         private readonly Dictionary<Guid, ProductReview> _productReviews = [];
         private readonly Dictionary<Guid, StoreReview> _storeReviews = [];
         private readonly Dictionary<Guid, MarketplaceComplaint> _complaints = [];
+        private readonly Dictionary<Guid, (StoreAlert Entity, Guid? Original)> _storeAlerts = [];
+        private readonly Dictionary<Guid, (MarketplaceAlternativeProposal Entity, Guid? Original)> _alternativeProposals = [];
 
         private Account? Find(Func<Account, bool> match)
         {
@@ -151,6 +155,37 @@ public sealed class JsonFileDatabase(string? path = null)
                     .OrderByDescending(c => c.CreatedAt).Select(Clone).ToList());
         }
 
+        public Task<IReadOnlyList<StoreAlert>> ListStoreAlertsAsync(Guid storeOwnerId, CancellationToken ct = default)
+        {
+            lock (db._gate)
+                return Task.FromResult<IReadOnlyList<StoreAlert>>(db._state.StoreAlerts
+                    .Where(a => a.StoreOwnerId == storeOwnerId)
+                    .OrderByDescending(a => a.CreatedAt).Select(Clone).ToList());
+        }
+
+        public Task<IReadOnlyList<MarketplaceAlternativeProposal>> ListAlternativeProposalsAsync(
+            Guid? orderId = null, Guid? customerId = null, Guid? storeOwnerId = null, CancellationToken ct = default)
+        {
+            lock (db._gate)
+                return Task.FromResult<IReadOnlyList<MarketplaceAlternativeProposal>>(db._state.AlternativeProposals
+                    .Where(p => orderId is null || p.OrderId == orderId)
+                    .Where(p => customerId is null || p.CustomerId == customerId)
+                    .Where(p => storeOwnerId is null || p.StoreOwnerId == storeOwnerId)
+                    .OrderByDescending(p => p.CreatedAt).Select(Clone).ToList());
+        }
+
+        public Task<MarketplaceAlternativeProposal?> FindAlternativeProposalAsync(Guid id, CancellationToken ct = default)
+        {
+            lock (db._gate)
+            {
+                var found = db._state.AlternativeProposals.FirstOrDefault(p => p.Id == id);
+                if (found is null) return Task.FromResult<MarketplaceAlternativeProposal?>(null);
+                var copy = Clone(found);
+                _alternativeProposals[copy.Id] = (copy, copy.Version);
+                return Task.FromResult<MarketplaceAlternativeProposal?>(copy);
+            }
+        }
+
         public Task<IReadOnlyList<Account>> ListPendingApprovalsAsync(CancellationToken ct)
         {
             lock (db._gate)
@@ -195,6 +230,8 @@ public sealed class JsonFileDatabase(string? path = null)
         public void Add(ProductReview review) => _productReviews[review.Id] = review;
         public void Add(StoreReview review) => _storeReviews[review.Id] = review;
         public void Add(MarketplaceComplaint complaint) => _complaints[complaint.Id] = complaint;
+        public void Add(StoreAlert alert) => _storeAlerts[alert.Id] = (alert, null);
+        public void Add(MarketplaceAlternativeProposal proposal) => _alternativeProposals[proposal.Id] = (proposal, null);
 
         public Task SaveAsync(CancellationToken ct)
         {
@@ -285,6 +322,34 @@ public sealed class JsonFileDatabase(string? path = null)
                     if (next.Complaints.Any(c => c.Id == complaint.Id)) throw new ConcurrencyException();
                     next.Complaints.Add(Clone(complaint));
                 }
+                foreach (var (id, (entity, original)) in _storeAlerts)
+                {
+                    var index = next.StoreAlerts.FindIndex(a => a.Id == id);
+                    if (original is null)
+                    {
+                        if (index >= 0) throw new ConcurrencyException();
+                        next.StoreAlerts.Add(Clone(entity));
+                    }
+                    else if (entity.Version != original)
+                    {
+                        if (index < 0 || next.StoreAlerts[index].Version != original) throw new ConcurrencyException();
+                        next.StoreAlerts[index] = Clone(entity);
+                    }
+                }
+                foreach (var (id, (entity, original)) in _alternativeProposals)
+                {
+                    var index = next.AlternativeProposals.FindIndex(p => p.Id == id);
+                    if (original is null)
+                    {
+                        if (index >= 0) throw new ConcurrencyException();
+                        next.AlternativeProposals.Add(Clone(entity));
+                    }
+                    else if (entity.Version != original)
+                    {
+                        if (index < 0 || next.AlternativeProposals[index].Version != original) throw new ConcurrencyException();
+                        next.AlternativeProposals[index] = Clone(entity);
+                    }
+                }
                 if (db.FilePath is { } file)
                 {
                     File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(next));
@@ -300,6 +365,8 @@ public sealed class JsonFileDatabase(string? path = null)
                 _productReviews.Clear();
                 _storeReviews.Clear();
                 _complaints.Clear();
+                _storeAlerts.Clear();
+                _alternativeProposals.Clear();
             }
             return Task.CompletedTask;
         }

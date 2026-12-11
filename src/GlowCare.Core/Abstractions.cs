@@ -29,6 +29,9 @@ public interface IMarketplaceData
     Task<IReadOnlyList<ProductReview>> ListProductReviewsAsync(Guid productId, CancellationToken ct = default);
     Task<IReadOnlyList<StoreReview>> ListStoreReviewsAsync(Guid storeOwnerId, CancellationToken ct = default);
     Task<IReadOnlyList<MarketplaceComplaint>> ListComplaintsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<StoreAlert>> ListStoreAlertsAsync(Guid storeOwnerId, CancellationToken ct = default);
+    Task<IReadOnlyList<MarketplaceAlternativeProposal>> ListAlternativeProposalsAsync(Guid? orderId = null, Guid? customerId = null, Guid? storeOwnerId = null, CancellationToken ct = default);
+    Task<MarketplaceAlternativeProposal?> FindAlternativeProposalAsync(Guid id, CancellationToken ct = default);
     void Add(MarketplaceProduct product);
     void Add(MarketplaceOrder order);
     void Add(OrderChatMessage message);
@@ -36,6 +39,8 @@ public interface IMarketplaceData
     void Add(ProductReview review);
     void Add(StoreReview review);
     void Add(MarketplaceComplaint complaint);
+    void Add(StoreAlert alert);
+    void Add(MarketplaceAlternativeProposal proposal);
     Task SaveAsync(CancellationToken ct = default);
 }
 

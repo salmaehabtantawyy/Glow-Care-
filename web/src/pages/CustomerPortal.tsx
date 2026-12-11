@@ -322,11 +322,22 @@ export function CustomerOrders() {
   const [storeReviewed, setStoreReviewed] = useState<string[]>([])
   const [cancellationReasons, setCancellationReasons] = useState<Record<string, string>>({})
   const [errors, setErrors] = useState<FieldError[]>([])
+  interface AlternativeProposal {
+    id: string; unavailableProductName: string | null; alternativeProductName: string | null
+    alternativePrice: number | null; status: string
+  }
+  const [alternatives, setAlternatives] = useState<Record<string, AlternativeProposal[]>>({})
 
   useEffect(() => {
     let active = true
-    const refresh = () => api<MarketplaceOrder[]>('/orders').then(value => {
-      if (active) setOrders(value)
+    const refresh = () => api<MarketplaceOrder[]>('/orders').then(async value => {
+      if (!active) return
+      setOrders(value)
+      const entries = await Promise.all(value.map(async order => [
+        order.id,
+        await api<AlternativeProposal[]>(`/orders/${order.id}/alternatives`).catch(() => []),
+      ] as const))
+      if (active) setAlternatives(Object.fromEntries(entries))
     }).catch(error => { if (active) setErrors(toErrors(error)) })
     void refresh()
     const timer = window.setInterval(refresh, 8000)
@@ -382,6 +393,19 @@ export function CustomerOrders() {
     } catch (error) { setErrors(toErrors(error)) }
   }
 
+  async function respondToAlternative(orderId: string, proposalId: string, action: 'accept' | 'decline') {
+    try {
+      await api(`/orders/${orderId}/alternatives/${proposalId}/${action}`, {})
+      setAlternatives(current => ({
+        ...current,
+        [orderId]: (current[orderId] ?? []).map(item => item.id === proposalId
+          ? { ...item, status: action === 'accept' ? 'Accepted' : 'Declined' }
+          : item),
+      }))
+      setErrors([])
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
   return (
     <section>
       <h1>{t('myOrders')}</h1>
@@ -395,6 +419,14 @@ export function CustomerOrders() {
             <p>{t('orderTotal')}: <strong>{order.total.toFixed(2)} {t('currency')}</strong> · {t('paymentCashOnDelivery')}</p>
             <ul>{order.items.map(item => <li key={item.productId}>{lang === 'ar' ? item.productName : item.productName} × {item.quantity}</li>)}</ul>
             <p>{order.destinationAddress} · {order.phoneNumber}{order.additionalPhoneNumber ? ` / ${order.additionalPhoneNumber}` : ''}</p>
+            {(alternatives[order.id] ?? []).filter(item => item.status === 'Proposed').map(item => (
+              <div className="settings-card" key={item.id}>
+                <strong>{t('alternativeProposal')}</strong>
+                <p>{item.unavailableProductName} → {item.alternativeProductName} · {item.alternativePrice?.toFixed(2)} {t('currency')}</p>
+                <button className="small" onClick={() => void respondToAlternative(order.id, item.id, 'accept')}>{t('acceptAlternative')}</button>
+                <button className="small secondary" onClick={() => void respondToAlternative(order.id, item.id, 'decline')}>{t('declineAlternative')}</button>
+              </div>
+            ))}
             <div className="order-timeline" aria-label={t('orderTimeline')}>
               {order.timeline.map((event, index) => (
                 <div className="timeline-entry" key={`${event.changedAt}-${index}`}>
