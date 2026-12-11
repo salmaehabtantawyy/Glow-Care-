@@ -5,7 +5,8 @@ public sealed record DemoProduct(
     string Brand = "",
     Guid Id = default, Guid StoreOwnerId = default, int Quantity = 0, int LowStockThreshold = 5, bool IsAvailable = true,
     IReadOnlyList<ProductImageResponse>? Images = null,
-    decimal Rating = 0m, int ReviewCount = 0, IReadOnlyList<ProductReviewResponse>? Reviews = null);
+    decimal Rating = 0m, int ReviewCount = 0, IReadOnlyList<ProductReviewResponse>? Reviews = null,
+    DateTimeOffset? ExpiryDate = null);
 
 public sealed record ProductImageResponse(Guid Id, string Url);
 

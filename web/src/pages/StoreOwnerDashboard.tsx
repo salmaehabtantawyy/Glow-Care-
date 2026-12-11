@@ -16,7 +16,7 @@ interface DeliverySettings {
 
 const emptyProduct: ProductInput = {
   name: '', nameAr: '', brand: '', category: '', categoryAr: '', description: '', descriptionAr: '',
-  price: 0, quantity: 0, lowStockThreshold: 5,
+  price: 0, quantity: 0, lowStockThreshold: 5, expiryDate: '',
 }
 
 export default function StoreOwnerDashboard({ config }: { config: Config }) {
@@ -95,7 +95,7 @@ export default function StoreOwnerDashboard({ config }: { config: Config }) {
       await api<DemoProduct>(`/store/products/${product.id}`, {
         name: product.name, nameAr: product.nameAr, brand: product.brand, category: product.category, categoryAr: product.categoryAr,
         description: product.description, descriptionAr: product.descriptionAr, price: product.price,
-        quantity, lowStockThreshold: product.lowStockThreshold,
+        quantity, lowStockThreshold: product.lowStockThreshold, expiryDate: product.expiryDate ?? null,
       }, 'PUT')
       await refresh()
     } catch (error) { setErrors(toErrors(error)) }
@@ -224,6 +224,8 @@ export default function StoreOwnerDashboard({ config }: { config: Config }) {
             onChange={event => change('quantity', Number(event.target.value))} /><Errors errors={errors} field="quantity" /></label>
           <label>{t('lowStockThreshold')}<input required type="number" min="0" max="1000000" value={form.lowStockThreshold}
             onChange={event => change('lowStockThreshold', Number(event.target.value))} /><Errors errors={errors} field="lowStockThreshold" /></label>
+          <label>{t('expiryDate')}<input type="date" value={form.expiryDate}
+            onChange={event => change('expiryDate', event.target.value)} /><Errors errors={errors} field="expiryDate" /></label>
           <label>{t('productPhotos')}
             <input type="file" accept="image/jpeg,image/png,image/webp" multiple
               onChange={event => {

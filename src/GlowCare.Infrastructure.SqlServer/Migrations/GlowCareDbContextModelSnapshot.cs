@@ -426,6 +426,9 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTimeOffset?>("ExpiryDate")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<bool>("IsAvailable")
                         .HasColumnType("bit");
 

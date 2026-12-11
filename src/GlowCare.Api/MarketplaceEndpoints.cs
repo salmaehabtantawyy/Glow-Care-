@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 namespace GlowCare.Api;
 
 /// <summary>Payload for creating or updating a store product.</summary>
-public sealed record ProductRequest(string? Name, string? NameAr, string? Brand, string? Category, string? CategoryAr, string? Description, string? DescriptionAr, decimal Price, int Quantity, int LowStockThreshold);
+public sealed record ProductRequest(string? Name, string? NameAr, string? Brand, string? Category, string? CategoryAr, string? Description, string? DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, DateTimeOffset? ExpiryDate);
 /// <summary>A product added to a customer checkout.</summary>
 public sealed record CheckoutLineRequest(Guid ProductId, int Quantity);
 /// <summary>Customer contact and delivery details for cash-on-delivery checkout.</summary>
@@ -27,7 +27,7 @@ public sealed record DeliveryAreaFeeRequest(string? AreaCode, decimal Fee, int E
 public sealed record StoreDeliverySettingsRequest(decimal DefaultFee, int DefaultEstimatedDeliveryMinutes, IReadOnlyList<DeliveryAreaFeeRequest>? AreaFees);
 
 /// <summary>Product inventory visible to a store owner or customer.</summary>
-public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, string NameAr, string Brand, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, bool IsAvailable, IReadOnlyList<ProductImageResponse> Images);
+public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, string NameAr, string Brand, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, DateTimeOffset? ExpiryDate, bool IsAvailable, IReadOnlyList<ProductImageResponse> Images);
 /// <summary>Order line stored with its purchase-time name and price.</summary>
 public sealed record OrderItemResponse(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity);
 /// <summary>Full order details for its customer or assigned courier.</summary>
@@ -220,6 +220,7 @@ public static class MarketplaceEndpoints
             product.Price = body.Price;
             product.Quantity = body.Quantity;
             product.LowStockThreshold = body.LowStockThreshold;
+            product.ExpiryDate = body.ExpiryDate;
             product.IsAvailable = body.Quantity > 0;
             product.Version = Guid.NewGuid();
             await data.SaveAsync(ct);
@@ -241,7 +242,7 @@ public static class MarketplaceEndpoints
             foreach (var line in lines)
             {
                 var product = await data.FindProductAsync(line.ProductId, ct);
-                if (product is null || !product.IsAvailable)
+                if (product is null || !product.IsAvailable || (product.ExpiryDate.HasValue && product.ExpiryDate.Value <= clock.GetUtcNow()))
                     return Endpoints.Fail([new("items", "stock_unavailable")]);
                 if (product.Quantity < line.Quantity)
                     return Endpoints.Fail([new("items", "stock_unavailable")]);
@@ -587,6 +588,7 @@ public static class MarketplaceEndpoints
         Price = body.Price,
         Quantity = body.Quantity,
         LowStockThreshold = body.LowStockThreshold,
+        ExpiryDate = body.ExpiryDate,
         IsAvailable = body.Quantity > 0,
     };
 
@@ -595,10 +597,11 @@ public static class MarketplaceEndpoints
         form["description"], form["descriptionAr"],
         decimal.TryParse(form["price"], NumberStyles.Number, CultureInfo.InvariantCulture, out var price) ? price : -1,
         int.TryParse(form["quantity"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var quantity) ? quantity : -1,
-        int.TryParse(form["lowStockThreshold"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var threshold) ? threshold : -1);
+        int.TryParse(form["lowStockThreshold"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var threshold) ? threshold : -1,
+        DateTimeOffset.TryParse(form["expiryDate"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var expiry) ? expiry : null);
 
     private static ProductResponse Product(MarketplaceProduct p) =>
-        new(p.Id, p.StoreOwnerId, p.Name, p.NameAr, p.Brand, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Quantity, p.LowStockThreshold, p.IsAvailable,
+        new(p.Id, p.StoreOwnerId, p.Name, p.NameAr, p.Brand, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Quantity, p.LowStockThreshold, p.ExpiryDate, p.IsAvailable,
             p.Images.Select(image => new ProductImageResponse(image.Id, $"/api/products/{p.Id}/images/{image.Id}")).ToList());
 
     private sealed record ProductImageUpload(byte[] Content, string ContentType);

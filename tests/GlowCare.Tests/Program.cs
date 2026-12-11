@@ -67,6 +67,22 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check((await verify.FindProductAsync(productId))!.Quantity == 0);
         Check((await verify.ListOrdersAsync()).Count == 1);
     }),
+    ("catalog product expiry date persists", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var expiry = f.Clock.Now.AddMonths(6);
+        data.Add(new MarketplaceProduct
+        {
+            StoreOwnerId = Guid.NewGuid(), Name = "Expiry item", NameAr = "منتج",
+            Category = "Skincare", CategoryAr = "عناية",
+            Description = "Expiry test", DescriptionAr = "اختبار",
+            Price = 10m, Quantity = 2, LowStockThreshold = 1, ExpiryDate = expiry,
+        });
+        await data.SaveAsync();
+
+        var products = await f.Db.OpenMarketplace().ListProductsAsync();
+        Check(products.Single(p => p.ExpiryDate == expiry).ExpiryDate == expiry);
+    }),
     ("product photo metadata persists with its product", async f =>
     {
         var data = f.Db.OpenMarketplace();

@@ -55,7 +55,7 @@ public static class Endpoints
         api.MapGet("/catalog", async (
             IGlowCareData accounts, IMarketplaceData inventory, IWebHostEnvironment environment,
             string? brand, decimal? minPrice, decimal? maxPrice, string? category, decimal? minStoreRating,
-            CancellationToken ct) =>
+            TimeProvider clock, CancellationToken ct) =>
         {
             if (environment.IsDevelopment())
             {
@@ -292,7 +292,7 @@ public static class Endpoints
         new(p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Brand,
             p.Id, p.StoreOwnerId, p.Quantity, p.LowStockThreshold, p.IsAvailable,
             p.Images.Select(image => new ProductImageResponse(image.Id, $"/api/products/{p.Id}/images/{image.Id}")).ToList(),
-            0m, 0, []);
+            0m, 0, [], p.ExpiryDate);
 
     private static string Slug(string value) =>
         string.Join('-', value.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));

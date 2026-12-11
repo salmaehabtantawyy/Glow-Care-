@@ -29,6 +29,7 @@ public sealed class MarketplaceProduct
     public decimal Price { get; set; }
     public int Quantity { get; set; }
     public int LowStockThreshold { get; set; }
+    public DateTimeOffset? ExpiryDate { get; set; }
     public bool IsAvailable { get; set; } = true;
     public List<MarketplaceProductImage> Images { get; set; } = [];
     public Guid Version { get; set; } = Guid.NewGuid();
