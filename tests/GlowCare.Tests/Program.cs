@@ -67,6 +67,30 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check((await verify.FindProductAsync(productId))!.Quantity == 0);
         Check((await verify.ListOrdersAsync()).Count == 1);
     }),
+    ("courier status sequence persists through pickup transit and arrival", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var order = new MarketplaceOrder
+        {
+            CustomerId = Guid.NewGuid(), StoreOwnerId = Guid.NewGuid(), DeliveryPersonnelId = Guid.NewGuid(),
+            DestinationAddress = "Test address", DestinationArea = "a1", PhoneNumber = "123456789",
+            Status = OrderStatus.PickedUp,
+        };
+        foreach (var status in new[] { OrderStatus.PickedUp, OrderStatus.InTransit, OrderStatus.Arrived })
+        {
+            order.StatusHistory.Add(new OrderStatusHistory
+            {
+                OrderId = order.Id, Status = status, Note = status.ToString(), ChangedAt = f.Clock.Now,
+            });
+            order.Status = status;
+        }
+        data.Add(order);
+        await data.SaveAsync();
+
+        var verify = (await f.Db.OpenMarketplace().FindOrderAsync(order.Id))!;
+        Check(verify.Status == OrderStatus.Arrived);
+        Check(verify.StatusHistory.Count == 3);
+    }),
     ("store alert and customer alternative proposal persist", async f =>
     {
         var data = f.Db.OpenMarketplace();
