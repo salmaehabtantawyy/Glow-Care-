@@ -45,11 +45,12 @@ export interface ProductInput {
 }
 export interface OrderItem { productId: string; productName: string; unitPrice: number; quantity: number }
 export interface MarketplaceOrder {
-  id: string; status: 'AwaitingDelivery' | 'Assigned' | 'Delivered'; storeName: string; courierName: string | null
+  id: string; status: 'Confirmed' | 'Preparing' | 'ReadyForPickup' | 'PickedUp' | 'InTransit' | 'Arrived' | 'Delivered' | 'Completed' | 'DeliveryFailed' | 'ReturnedToStore'; storeName: string; courierName: string | null
   destinationAddress: string; destinationArea: string; phoneNumber: string; additionalPhoneNumber: string | null
   paymentMethod: string; destinationLatitude: number | null; destinationLongitude: number | null
   currentLatitude: number | null; currentLongitude: number | null; createdAt: string; deliveredAt: string | null
   items: OrderItem[]; subtotal: number; deliveryFee: number; estimatedDeliveryTimeMinutes: number; total: number
+  timeline: { status: string; changedBy: string | null; note: string; changedAt: string }[]
 }
 export interface ChatMessage { id: string; senderId: string; message: string; createdAt: string }
 export interface DeliveryFeeQuote { storeOwnerId: string; fee: number; estimatedDeliveryMinutes: number }

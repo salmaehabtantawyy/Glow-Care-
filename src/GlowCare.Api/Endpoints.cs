@@ -279,7 +279,7 @@ public static class Endpoints
                 "Approved delivery partner serving customers in their delivery area.",
                 "مندوب توصيل معتمد يخدم العملاء في نطاق التوصيل المحدد.",
                 reviews.Count == 0 ? 0m : Math.Round(reviews.Average(r => (decimal)r.Rating), 1),
-                orders.Count(o => o.Status == OrderStatus.Delivered),
+                orders.Count(o => o.Status is OrderStatus.Delivered or OrderStatus.Completed),
                 reviews.Select(r => r.Comment).Where(c => !string.IsNullOrWhiteSpace(c)).ToList()));
         }
         return profiles;

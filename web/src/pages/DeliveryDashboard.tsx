@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, toErrors, type FieldError, type MarketplaceOrder } from '../api'
-import { useI18n } from '../i18n'
+import { useI18n, type Key } from '../i18n'
 import { Errors } from '../ui'
 import { OrderChat } from './CustomerPortal'
 
@@ -47,6 +47,13 @@ export default function DeliveryDashboard() {
     } catch (error) { setErrors(toErrors(error)) }
   }
 
+  async function setStatus(id: string, status: 'InTransit' | 'Arrived' | 'DeliveryFailed' | 'ReturnedToStore') {
+    try {
+      await api(`/delivery/orders/${id}/status`, { status })
+      await refresh()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
   return (
     <section className="delivery-dashboard">
       <div className="customer-page-heading"><div><p className="eyebrow">{t('deliveryDashboard')}</p><h1>{t('deliveryHome')}</h1></div>
@@ -74,11 +81,17 @@ export default function DeliveryDashboard() {
         <h2>{t('myDeliveries')}</h2>
         {orders.length === 0 ? <p>{t('noAssignedOrders')}</p> : orders.map(order => (
           <article className="courier-order assigned-order" key={order.id}>
-            <div><div className="order-heading"><h3>{order.storeName}</h3><span className={`badge ${order.status}`}>{t(order.status)}</span></div>
+            <div><div className="order-heading"><h3>{order.storeName}</h3><span className={`badge ${order.status}`}>{t(order.status as Key)}</span></div>
               <p>{order.destinationAddress} · {order.phoneNumber}{order.additionalPhoneNumber ? ` / ${order.additionalPhoneNumber}` : ''}</p>
               <ul>{order.items.map(item => <li key={item.productId}>{item.productName} × {item.quantity}</li>)}</ul>
-              {order.status === 'Assigned' && <>
+              {(order.status === 'PickedUp' || order.status === 'InTransit' || order.status === 'Arrived') && <>
                 <DeliveryLocationShare orderId={order.id} />
+                {order.status === 'PickedUp' && <button className="small" onClick={() => void setStatus(order.id, 'InTransit')}>{t('inTransitOrder')}</button>}
+                {order.status === 'InTransit' && <button className="small" onClick={() => void setStatus(order.id, 'Arrived')}>{t('arrivedOrder')}</button>}
+                {(order.status === 'InTransit' || order.status === 'Arrived') && <>
+                  <button className="small secondary" onClick={() => void setStatus(order.id, 'DeliveryFailed')}>{t('deliveryFailed')}</button>
+                  <button className="small secondary" onClick={() => void setStatus(order.id, 'ReturnedToStore')}>{t('returnedToStore')}</button>
+                </>}
                 <button className="small" onClick={() => void markDelivered(order.id)}>{t('markDelivered')}</button>
                 <OrderChat orderId={order.id} />
               </>}

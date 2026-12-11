@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, toErrors, type Config, type DemoProduct, type FieldError, type ProductInput } from '../api'
-import { useI18n } from '../i18n'
+import { useI18n, type Key } from '../i18n'
 import { Errors } from '../ui'
 
 interface StoreOrder {
@@ -123,6 +123,14 @@ export default function StoreOwnerDashboard({ config }: { config: Config }) {
     } catch (error) { setErrors(toErrors(error)) }
   }
 
+  async function setOrderStatus(id: string, status: 'Preparing' | 'ReadyForPickup') {
+    setErrors([])
+    try {
+      await api(`/store/orders/${id}/status`, { status })
+      await refresh()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
   return (
     <section className="store-dashboard">
       <div className="customer-page-heading"><div><p className="eyebrow">{t('storeDashboard')}</p><h1>{t('manageShop')}</h1></div>
@@ -232,9 +240,11 @@ export default function StoreOwnerDashboard({ config }: { config: Config }) {
         <h2>{t('storeOrders')}</h2>
         {orders.length === 0 ? <p>{t('noStoreOrders')}</p> : orders.map(order => (
           <article className="store-order" key={order.id}>
-            <strong>{order.status}</strong> · {order.destinationArea} · {new Date(order.createdAt).toLocaleString()}
+            <strong>{t(order.status as Key)}</strong> · {order.destinationArea} · {new Date(order.createdAt).toLocaleString()}
             <ul>{order.items.map(item => <li key={item.productName}>{item.productName} × {item.quantity}</li>)}</ul>
             <strong>{order.total.toFixed(2)} {t('currency')}</strong>
+            {order.status === 'Confirmed' && <button className="small" onClick={() => void setOrderStatus(order.id, 'Preparing')}>{t('preparingOrder')}</button>}
+            {order.status === 'Preparing' && <button className="small" onClick={() => void setOrderStatus(order.id, 'ReadyForPickup')}>{t('readyForPickup')}</button>}
           </article>
         ))}
       </section>

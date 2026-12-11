@@ -106,7 +106,7 @@ public sealed class JsonFileDatabase(string? path = null)
                     .Where(o => customerId is null || o.CustomerId == customerId)
                     .Where(o => storeOwnerId is null || o.StoreOwnerId == storeOwnerId)
                     .Where(o => deliveryPersonnelId is null || o.DeliveryPersonnelId == deliveryPersonnelId)
-                    .Where(o => !unassignedOnly || o.Status == OrderStatus.AwaitingDelivery)
+                    .Where(o => !unassignedOnly || o.Status == OrderStatus.ReadyForPickup)
                     .OrderByDescending(o => o.CreatedAt).Select(Track).ToList());
         }
 

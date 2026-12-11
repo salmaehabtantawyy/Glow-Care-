@@ -1,7 +1,7 @@
 import { createContext, useEffect, useState, useContext, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { api, toErrors, type ChatMessage, type Config, type DeliveryFeeQuote, type DemoCatalogData, type DemoProduct, type DemoStore, type FieldError, type MarketplaceOrder, type Me } from '../api'
-import { useI18n } from '../i18n'
+import { useI18n, type Key } from '../i18n'
 import { Errors } from '../ui'
 
 export interface CartLine {
@@ -351,11 +351,19 @@ export function CustomerOrders() {
             <p>{t('orderTotal')}: <strong>{order.total.toFixed(2)} {t('currency')}</strong> · {t('paymentCashOnDelivery')}</p>
             <ul>{order.items.map(item => <li key={item.productId}>{lang === 'ar' ? item.productName : item.productName} × {item.quantity}</li>)}</ul>
             <p>{order.destinationAddress} · {order.phoneNumber}{order.additionalPhoneNumber ? ` / ${order.additionalPhoneNumber}` : ''}</p>
+            <div className="order-timeline" aria-label={t('orderTimeline')}>
+              {order.timeline.map((event, index) => (
+                <div className="timeline-entry" key={`${event.changedAt}-${index}`}>
+                  <span className="badge">{t(event.status as Key)}</span>
+                  <div><small>{new Date(event.changedAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB')}</small><p>{event.note}</p></div>
+                </div>
+              ))}
+            </div>
             <div className="order-maps">
               <MapPreview label={t('courierLocation')} latitude={order.currentLatitude} longitude={order.currentLongitude} />
               <MapPreview label={t('deliveryDestination')} latitude={order.destinationLatitude} longitude={order.destinationLongitude} />
             </div>
-            {order.status === 'Assigned' && <OrderChat orderId={order.id} />}
+            {(order.status === 'Confirmed' || order.status === 'Preparing' || order.status === 'ReadyForPickup' || order.status === 'PickedUp' || order.status === 'InTransit' || order.status === 'Arrived') && <OrderChat orderId={order.id} />}
             {order.status === 'Delivered' && !reviewed.includes(order.id) && <div className="rating-picker">
               <span>{t('rateCourier')}</span>
               {[1, 2, 3, 4, 5].map(rating => <button key={rating} className="link" onClick={() => review(order.id, rating)} aria-label={`${rating} stars`}>★</button>)}

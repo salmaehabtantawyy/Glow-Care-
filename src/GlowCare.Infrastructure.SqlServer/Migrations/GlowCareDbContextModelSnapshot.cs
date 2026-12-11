@@ -438,6 +438,41 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.ToTable("ChatMessages");
                 });
 
+            modelBuilder.Entity("GlowCare.Core.OrderStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ChangedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId", "ChangedAt");
+
+                    b.ToTable("OrderStatusHistory");
+                });
+
             modelBuilder.Entity("GlowCare.Core.OutboxEmail", b =>
                 {
                     b.Property<Guid>("Id")
@@ -610,6 +645,15 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GlowCare.Core.OrderStatusHistory", b =>
+                {
+                    b.HasOne("GlowCare.Core.MarketplaceOrder", null)
+                        .WithMany("StatusHistory")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GlowCare.Core.StoreAreaDeliveryFee", b =>
                 {
                     b.HasOne("GlowCare.Core.Account", null)
@@ -629,6 +673,8 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
             modelBuilder.Entity("GlowCare.Core.MarketplaceOrder", b =>
                 {
                     b.Navigation("Items");
+
+                    b.Navigation("StatusHistory");
                 });
 
             modelBuilder.Entity("GlowCare.Core.MarketplaceProduct", b =>

@@ -1,6 +1,18 @@
 namespace GlowCare.Core;
 
-public enum OrderStatus { AwaitingDelivery, Assigned, Delivered }
+public enum OrderStatus
+{
+    Confirmed,
+    Preparing,
+    ReadyForPickup,
+    PickedUp,
+    InTransit,
+    Arrived,
+    Delivered,
+    Completed,
+    DeliveryFailed,
+    ReturnedToStore,
+}
 
 public sealed class MarketplaceProduct
 {
@@ -35,7 +47,7 @@ public sealed class MarketplaceOrder
     public Guid CustomerId { get; set; }
     public Guid StoreOwnerId { get; set; }
     public Guid? DeliveryPersonnelId { get; set; }
-    public OrderStatus Status { get; set; } = OrderStatus.AwaitingDelivery;
+    public OrderStatus Status { get; set; } = OrderStatus.Confirmed;
     public required string DestinationAddress { get; set; }
     public required string DestinationArea { get; set; }
     public required string PhoneNumber { get; set; }
@@ -51,6 +63,18 @@ public sealed class MarketplaceOrder
     public decimal DeliveryFee { get; set; }
     public int EstimatedDeliveryTimeMinutes { get; set; }
     public List<MarketplaceOrderItem> Items { get; set; } = [];
+    public List<OrderStatusHistory> StatusHistory { get; set; } = [];
+    public Guid Version { get; set; } = Guid.NewGuid();
+}
+
+public sealed class OrderStatusHistory
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrderId { get; set; }
+    public OrderStatus Status { get; set; }
+    public Guid? ChangedBy { get; set; }
+    public required string Note { get; set; }
+    public DateTimeOffset ChangedAt { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
 }
 

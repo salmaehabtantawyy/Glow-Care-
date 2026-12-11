@@ -16,6 +16,7 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
     public DbSet<OrderChatMessage> ChatMessages => Set<OrderChatMessage>();
     public DbSet<DeliveryReview> DeliveryReviews => Set<DeliveryReview>();
     public DbSet<StoreAreaDeliveryFee> StoreAreaDeliveryFees => Set<StoreAreaDeliveryFee>();
+    public DbSet<OrderStatusHistory> OrderStatusHistory => Set<OrderStatusHistory>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -113,8 +114,18 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.HasOne<Account>().WithMany().HasForeignKey(o => o.StoreOwnerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(o => o.DeliveryPersonnelId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(o => o.Items).WithOne().HasForeignKey(i => i.OrderId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(o => o.StatusHistory).WithOne().HasForeignKey(h => h.OrderId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(o => new { o.Status, o.DeliveryPersonnelId, o.CreatedAt });
             e.HasIndex(o => new { o.CustomerId, o.CreatedAt });
+        });
+        model.Entity<OrderStatusHistory>(e =>
+        {
+            e.HasKey(h => h.Id);
+            e.Property(h => h.Id).ValueGeneratedNever();
+            e.Property(h => h.Status).HasConversion<string>().HasMaxLength(30);
+            e.Property(h => h.Note).HasMaxLength(1000);
+            e.Property(h => h.Version).IsConcurrencyToken();
+            e.HasIndex(h => new { h.OrderId, h.ChangedAt });
         });
         model.Entity<MarketplaceOrderItem>(e =>
         {
@@ -181,15 +192,15 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             .Where(p => storeOwnerId == null || p.StoreOwnerId == storeOwnerId).ToListAsync(ct);
 
     public Task<MarketplaceOrder?> FindOrderAsync(Guid id, CancellationToken ct = default) =>
-        Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id, ct);
+        Orders.Include(o => o.Items).Include(o => o.StatusHistory).FirstOrDefaultAsync(o => o.Id == id, ct);
 
     public async Task<IReadOnlyList<MarketplaceOrder>> ListOrdersAsync(Guid? customerId = null, Guid? storeOwnerId = null, Guid? deliveryPersonnelId = null, bool unassignedOnly = false, CancellationToken ct = default)
     {
-        var query = Orders.Include(o => o.Items).AsQueryable();
+        var query = Orders.Include(o => o.Items).Include(o => o.StatusHistory).AsQueryable();
         if (customerId is not null) query = query.Where(o => o.CustomerId == customerId);
         if (storeOwnerId is not null) query = query.Where(o => o.StoreOwnerId == storeOwnerId);
         if (deliveryPersonnelId is not null) query = query.Where(o => o.DeliveryPersonnelId == deliveryPersonnelId);
-        if (unassignedOnly) query = query.Where(o => o.Status == OrderStatus.AwaitingDelivery);
+        if (unassignedOnly) query = query.Where(o => o.Status == OrderStatus.ReadyForPickup);
         return await query.OrderByDescending(o => o.CreatedAt).ToListAsync(ct);
     }
 

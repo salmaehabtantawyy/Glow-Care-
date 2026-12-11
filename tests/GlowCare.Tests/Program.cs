@@ -112,6 +112,27 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(loaded.EstimatedDeliveryTimeMinutes == 45);
         Check(loaded.Items[0].UnitPrice * loaded.Items[0].Quantity + loaded.DeliveryFee == 55m);
     }),
+    ("order status timeline is persisted and versioned", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var order = new MarketplaceOrder
+        {
+            CustomerId = Guid.NewGuid(), StoreOwnerId = Guid.NewGuid(),
+            DestinationAddress = "Test address", DestinationArea = "a1", PhoneNumber = "123456789",
+        };
+        order.StatusHistory.Add(new OrderStatusHistory
+        {
+            OrderId = order.Id, Status = OrderStatus.Confirmed,
+            Note = "Order confirmed", ChangedAt = f.Clock.Now,
+        });
+        data.Add(order);
+        await data.SaveAsync();
+
+        var loaded = (await f.Db.OpenMarketplace().FindOrderAsync(order.Id))!;
+        Check(loaded.Status == OrderStatus.Confirmed);
+        Check(loaded.StatusHistory.Count == 1);
+        Check(loaded.StatusHistory[0].Status == OrderStatus.Confirmed);
+    }),
     ("verification link expires and can be resent", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));

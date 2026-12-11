@@ -17,6 +17,7 @@ public sealed record LocationRequest(decimal Latitude, decimal Longitude);
 public sealed record ChatRequest(string? Message);
 /// <summary>Customer rating and written review after a delivery.</summary>
 public sealed record ReviewRequest(int Rating, string? Comment);
+public sealed record OrderStatusRequest(string? Status, string? Note);
 /// <summary>Store-wide default and optional area-specific delivery pricing.</summary>
 public sealed record DeliveryAreaFeeRequest(string? AreaCode, decimal Fee, int EstimatedDeliveryMinutes);
 public sealed record StoreDeliverySettingsRequest(decimal DefaultFee, int DefaultEstimatedDeliveryMinutes, IReadOnlyList<DeliveryAreaFeeRequest>? AreaFees);
@@ -26,8 +27,9 @@ public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, st
 /// <summary>Order line stored with its purchase-time name and price.</summary>
 public sealed record OrderItemResponse(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity);
 /// <summary>Full order details for its customer or assigned courier.</summary>
-public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total);
+public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total, IReadOnlyList<OrderStatusHistoryResponse> Timeline);
 public sealed record DeliveryFeeQuote(Guid StoreOwnerId, decimal Fee, int EstimatedDeliveryMinutes);
+public sealed record OrderStatusHistoryResponse(string Status, Guid? ChangedBy, string Note, DateTimeOffset ChangedAt);
 
 public static class MarketplaceEndpoints
 {
@@ -55,7 +57,30 @@ public static class MarketplaceEndpoints
                 subtotal = o.Items.Sum(i => i.UnitPrice * i.Quantity),
                 o.DeliveryFee, o.EstimatedDeliveryTimeMinutes,
                 total = o.Items.Sum(i => i.UnitPrice * i.Quantity) + o.DeliveryFee,
+                timeline = o.StatusHistory.OrderBy(h => h.ChangedAt).Select(h => new
+                {
+                    status = h.Status.ToString(), h.ChangedBy, h.Note, h.ChangedAt,
+                }),
             }));
+        });
+        store.MapPost("/orders/{id:guid}/status", async (
+            Guid id, OrderStatusRequest body, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            if (!Enum.TryParse<OrderStatus>(body.Status, ignoreCase: true, out var status)
+                || status is not (OrderStatus.Confirmed or OrderStatus.Preparing or OrderStatus.ReadyForPickup))
+                return Endpoints.Fail([new("status", "invalid_order_status")]);
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null || order.StoreOwnerId != user.UserId()) return Endpoints.Fail([new("", "not_found")]);
+            if (order.Status is OrderStatus.Delivered or OrderStatus.Completed or OrderStatus.DeliveryFailed or OrderStatus.ReturnedToStore)
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            if (status == OrderStatus.Confirmed && order.Status != OrderStatus.Confirmed
+                || status == OrderStatus.Preparing && order.Status != OrderStatus.Confirmed
+                || status == OrderStatus.ReadyForPickup && order.Status != OrderStatus.Preparing)
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            AddStatus(order, status, user.UserId(), CleanStatusNote(body.Note, status), clock.GetUtcNow());
+            await data.SaveAsync(ct);
+            return Results.NoContent();
         });
         store.MapGet("/delivery-settings", async (ClaimsPrincipal user, IGlowCareData accounts, CancellationToken ct) =>
         {
@@ -250,6 +275,7 @@ public static class MarketplaceEndpoints
                     UnitPrice = x.Product.Price,
                     Quantity = x.Quantity,
                 }).ToList();
+                AddStatus(order, OrderStatus.Confirmed, user.UserId(), "Order confirmed", now);
                 orders.Add(order);
             }
 
@@ -328,23 +354,24 @@ public static class MarketplaceEndpoints
             var reviews = await data.ListDeliveryReviewsAsync(user.UserId(), ct);
             return Results.Ok(new
             {
-                completedDeliveries = orders.Count(o => o.Status == OrderStatus.Delivered),
+                completedDeliveries = orders.Count(o => o.Status is OrderStatus.Delivered or OrderStatus.Completed),
                 rating = reviews.Count == 0 ? 0m : Math.Round(reviews.Average(r => (decimal)r.Rating), 1),
                 reviews = reviews.Select(r => new { r.Rating, r.Comment, r.CreatedAt }),
                 workingArea = courier?.WorkingArea,
                 courier?.CanDeliverNationwide,
             });
         });
-        delivery.MapPost("/orders/{id:guid}/claim", async (Guid id, ClaimsPrincipal user, IGlowCareData accounts, IMarketplaceData data, CancellationToken ct) =>
+        delivery.MapPost("/orders/{id:guid}/claim", async (
+            Guid id, ClaimsPrincipal user, IGlowCareData accounts, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
         {
             var order = await data.FindOrderAsync(id, ct);
             var courier = await accounts.FindByIdAsync(user.UserId(), ct);
             if (order is null || courier is null) return Endpoints.Fail([new("", "not_found")]);
-            if (order.Status != OrderStatus.AwaitingDelivery || (!courier.CanDeliverNationwide && courier.WorkingArea != order.DestinationArea))
+            if (order.Status != OrderStatus.ReadyForPickup || (!courier.CanDeliverNationwide && courier.WorkingArea != order.DestinationArea))
                 return Endpoints.Fail([new("", "order_unavailable")]);
             order.DeliveryPersonnelId = courier.Id;
-            order.Status = OrderStatus.Assigned;
-            order.Version = Guid.NewGuid();
+            AddStatus(order, OrderStatus.PickedUp, courier.Id, "Courier picked up the order", clock.GetUtcNow());
             await data.SaveAsync(ct);
             var owner = await accounts.FindByIdAsync(order.StoreOwnerId, ct);
             return Results.Ok(ToResponse(order, owner?.StoreName ?? "Store", courier.Name));
@@ -353,7 +380,8 @@ public static class MarketplaceEndpoints
         {
             if (!ValidEgyptCoordinates(body.Latitude, body.Longitude)) return Endpoints.Fail([new("", "invalid_location")]);
             var order = await data.FindOrderAsync(id, ct);
-            if (order is null || order.DeliveryPersonnelId != user.UserId() || order.Status != OrderStatus.Assigned)
+            if (order is null || order.DeliveryPersonnelId != user.UserId()
+                || order.Status is not (OrderStatus.PickedUp or OrderStatus.InTransit or OrderStatus.Arrived))
                 return Endpoints.Fail([new("", "not_found")]);
             order.CurrentLatitude = body.Latitude;
             order.CurrentLongitude = body.Longitude;
@@ -362,14 +390,34 @@ public static class MarketplaceEndpoints
             await data.SaveAsync(ct);
             return Results.NoContent();
         });
+        delivery.MapPost("/orders/{id:guid}/status", async (
+            Guid id, OrderStatusRequest body, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            if (!Enum.TryParse<OrderStatus>(body.Status, ignoreCase: true, out var status)
+                || status is not (OrderStatus.PickedUp or OrderStatus.InTransit or OrderStatus.Arrived
+                    or OrderStatus.Delivered or OrderStatus.DeliveryFailed or OrderStatus.ReturnedToStore))
+                return Endpoints.Fail([new("status", "invalid_order_status")]);
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null || order.DeliveryPersonnelId != user.UserId())
+                return Endpoints.Fail([new("", "not_found")]);
+            if (order.Status is OrderStatus.Completed or OrderStatus.Delivered)
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            if (!ValidCourierTransition(order.Status, status))
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            AddStatus(order, status, user.UserId(), CleanStatusNote(body.Note, status), clock.GetUtcNow());
+            if (status == OrderStatus.Delivered) order.DeliveredAt = clock.GetUtcNow();
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
         delivery.MapPost("/orders/{id:guid}/delivered", async (Guid id, ClaimsPrincipal user, IMarketplaceData data, TimeProvider clock, CancellationToken ct) =>
         {
             var order = await data.FindOrderAsync(id, ct);
-            if (order is null || order.DeliveryPersonnelId != user.UserId() || order.Status != OrderStatus.Assigned)
+            if (order is null || order.DeliveryPersonnelId != user.UserId()
+                || order.Status is not (OrderStatus.PickedUp or OrderStatus.InTransit or OrderStatus.Arrived))
                 return Endpoints.Fail([new("", "not_found")]);
-            order.Status = OrderStatus.Delivered;
+            AddStatus(order, OrderStatus.Delivered, user.UserId(), "Delivered to customer", clock.GetUtcNow());
             order.DeliveredAt = clock.GetUtcNow();
-            order.Version = Guid.NewGuid();
             await data.SaveAsync(ct);
             return Results.NoContent();
         });
@@ -597,15 +645,50 @@ public static class MarketplaceEndpoints
     private static bool CanChat(MarketplaceOrder? order, Guid userId) =>
         order is not null && (order.CustomerId == userId || order.DeliveryPersonnelId == userId);
 
+    private static void AddStatus(MarketplaceOrder order, OrderStatus status, Guid? changedBy, string note, DateTimeOffset now)
+    {
+        order.Status = status;
+        order.StatusHistory.Add(new OrderStatusHistory
+        {
+            OrderId = order.Id,
+            Status = status,
+            ChangedBy = changedBy,
+            Note = note,
+            ChangedAt = now,
+        });
+        order.Version = Guid.NewGuid();
+    }
+
+    private static string CleanStatusNote(string? note, OrderStatus status)
+    {
+        var value = note?.Trim();
+        return string.IsNullOrWhiteSpace(value) ? status.ToString() : value.Length <= 1000 ? value : value[..1000];
+    }
+
+    private static bool ValidCourierTransition(OrderStatus current, OrderStatus next) => current switch
+    {
+        OrderStatus.PickedUp => next is OrderStatus.InTransit or OrderStatus.Arrived or OrderStatus.Delivered
+            or OrderStatus.DeliveryFailed or OrderStatus.ReturnedToStore,
+        OrderStatus.InTransit => next is OrderStatus.Arrived or OrderStatus.Delivered
+            or OrderStatus.DeliveryFailed or OrderStatus.ReturnedToStore,
+        OrderStatus.Arrived => next is OrderStatus.Delivered or OrderStatus.DeliveryFailed or OrderStatus.ReturnedToStore,
+        OrderStatus.DeliveryFailed => next == OrderStatus.ReturnedToStore,
+        _ => false,
+    };
+
     private static OrderResponse ToResponse(MarketplaceOrder order, string storeName, string? courierName)
     {
         var items = order.Items.Select(i => new OrderItemResponse(i.ProductId, i.ProductName, i.UnitPrice, i.Quantity)).ToList();
         var subtotal = items.Sum(i => i.UnitPrice * i.Quantity);
+        var timeline = order.StatusHistory
+            .OrderBy(h => h.ChangedAt)
+            .Select(h => new OrderStatusHistoryResponse(h.Status.ToString(), h.ChangedBy, h.Note, h.ChangedAt))
+            .ToList();
         return new OrderResponse(order.Id, order.Status.ToString(), storeName, courierName, order.DestinationAddress,
             order.DestinationArea, order.PhoneNumber, order.AdditionalPhoneNumber, order.PaymentMethod,
             order.DestinationLatitude, order.DestinationLongitude, order.CurrentLatitude, order.CurrentLongitude,
             order.CreatedAt, order.DeliveredAt, items, subtotal, order.DeliveryFee,
-            order.EstimatedDeliveryTimeMinutes, subtotal + order.DeliveryFee);
+            order.EstimatedDeliveryTimeMinutes, subtotal + order.DeliveryFee, timeline);
     }
 
     private static async Task<IReadOnlyList<OrderResponse>> Responses(IReadOnlyList<MarketplaceOrder> orders, IGlowCareData accounts, CancellationToken ct)
