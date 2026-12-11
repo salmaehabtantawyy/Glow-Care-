@@ -6,6 +6,7 @@ public sealed class MarketplaceProduct
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid StoreOwnerId { get; set; }
+    public string Brand { get; set; } = "";
     public required string Name { get; set; }
     public required string NameAr { get; set; }
     public required string Category { get; set; }

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 namespace GlowCare.Api;
 
 /// <summary>Payload for creating or updating a store product.</summary>
-public sealed record ProductRequest(string? Name, string? NameAr, string? Category, string? CategoryAr, string? Description, string? DescriptionAr, decimal Price, int Quantity, int LowStockThreshold);
+public sealed record ProductRequest(string? Name, string? NameAr, string? Brand, string? Category, string? CategoryAr, string? Description, string? DescriptionAr, decimal Price, int Quantity, int LowStockThreshold);
 /// <summary>A product added to a customer checkout.</summary>
 public sealed record CheckoutLineRequest(Guid ProductId, int Quantity);
 /// <summary>Customer contact and delivery details for cash-on-delivery checkout.</summary>
@@ -19,7 +19,7 @@ public sealed record ChatRequest(string? Message);
 public sealed record ReviewRequest(int Rating, string? Comment);
 
 /// <summary>Product inventory visible to a store owner or customer.</summary>
-public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, string NameAr, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, bool IsAvailable, IReadOnlyList<ProductImageResponse> Images);
+public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, string NameAr, string Brand, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, bool IsAvailable, IReadOnlyList<ProductImageResponse> Images);
 /// <summary>Order line stored with its purchase-time name and price.</summary>
 public sealed record OrderItemResponse(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity);
 /// <summary>Full order details for its customer or assigned courier.</summary>
@@ -125,6 +125,7 @@ public static class MarketplaceEndpoints
             product.NameAr = Clean(body.NameAr, body.Name);
             product.Category = body.Category!.Trim();
             product.CategoryAr = Clean(body.CategoryAr, body.Category);
+            product.Brand = body.Brand?.Trim() ?? "";
             product.Description = body.Description!.Trim();
             product.DescriptionAr = Clean(body.DescriptionAr, body.Description);
             product.Price = body.Price;
@@ -336,6 +337,7 @@ public static class MarketplaceEndpoints
         NameAr = Clean(body.NameAr, body.Name),
         Category = body.Category!.Trim(),
         CategoryAr = Clean(body.CategoryAr, body.Category),
+        Brand = body.Brand?.Trim() ?? "",
         Description = body.Description!.Trim(),
         DescriptionAr = Clean(body.DescriptionAr, body.Description),
         Price = body.Price,
@@ -345,14 +347,14 @@ public static class MarketplaceEndpoints
     };
 
     private static ProductRequest ReadProductRequest(IFormCollection form) => new(
-        form["name"], form["nameAr"], form["category"], form["categoryAr"],
+        form["name"], form["nameAr"], form["brand"], form["category"], form["categoryAr"],
         form["description"], form["descriptionAr"],
         decimal.TryParse(form["price"], NumberStyles.Number, CultureInfo.InvariantCulture, out var price) ? price : -1,
         int.TryParse(form["quantity"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var quantity) ? quantity : -1,
         int.TryParse(form["lowStockThreshold"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var threshold) ? threshold : -1);
 
     private static ProductResponse Product(MarketplaceProduct p) =>
-        new(p.Id, p.StoreOwnerId, p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Quantity, p.LowStockThreshold, p.IsAvailable,
+        new(p.Id, p.StoreOwnerId, p.Name, p.NameAr, p.Brand, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Quantity, p.LowStockThreshold, p.IsAvailable,
             p.Images.Select(image => new ProductImageResponse(image.Id, $"/api/products/{p.Id}/images/{image.Id}")).ToList());
 
     private sealed record ProductImageUpload(byte[] Content, string ContentType);
@@ -456,6 +458,7 @@ public static class MarketplaceEndpoints
         Required(errors, "name", body.Name, 200);
         Required(errors, "category", body.Category, 100);
         Required(errors, "description", body.Description, 2000);
+        Optional(errors, "brand", body.Brand, 100);
         Optional(errors, "nameAr", body.NameAr, 200);
         Optional(errors, "categoryAr", body.CategoryAr, 100);
         Optional(errors, "descriptionAr", body.DescriptionAr, 2000);

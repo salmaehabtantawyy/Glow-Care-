@@ -42,14 +42,42 @@ function Rating({ rating, reviews }: { rating: number; reviews: number }) {
 export function StoreDirectory() {
   const { catalog } = useCustomerPortal()
   const { t, lang } = useI18n()
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('')
+  const [minPrice, setMinPrice] = useState('')
+  const [maxPrice, setMaxPrice] = useState('')
+  const [minRating, setMinRating] = useState('')
+  const filteredStores = catalog?.stores
+    .filter(store => Number(minRating) <= 0 || store.rating >= Number(minRating))
+    .map(store => ({
+      ...store,
+      products: store.products.filter(product =>
+        (!search || `${product.brand} ${product.name} ${product.nameAr}`.toLowerCase().includes(search.toLowerCase()))
+        && (!category || product.category === category)
+        && (!minPrice || product.price >= Number(minPrice))
+        && (!maxPrice || product.price <= Number(maxPrice))),
+    }))
+    .filter(store => store.products.length > 0) ?? []
+  const categories = [...new Set(catalog?.stores.flatMap(store => store.products.map(product => product.category)) ?? [])]
 
   return (
     <section>
       <div className="customer-page-heading">
         <div><p className="eyebrow">{t('demoCatalogLabel')}</p><h1>{t('catalogTitle')}</h1><p>{t('catalogIntro')}</p></div>
       </div>
+      <div className="search-filters">
+        <input aria-label={t('searchProducts')} placeholder={t('searchProducts')} value={search} onChange={event => setSearch(event.target.value)} />
+        <select aria-label={t('category')} value={category} onChange={event => setCategory(event.target.value)}>
+          <option value="">{t('allProducts')}</option>
+          {categories.map(item => <option key={item} value={item}>{lang === 'ar' ? (catalog?.stores.flatMap(store => store.products).find(product => product.category === item)?.categoryAr ?? item) : item}</option>)}
+        </select>
+        <input aria-label={t('minPrice')} type="number" min="0" placeholder={t('minPrice')} value={minPrice} onChange={event => setMinPrice(event.target.value)} />
+        <input aria-label={t('maxPrice')} type="number" min="0" placeholder={t('maxPrice')} value={maxPrice} onChange={event => setMaxPrice(event.target.value)} />
+        <input aria-label={t('minStoreRating')} type="number" min="0" max="5" step="0.1" placeholder={t('minStoreRating')} value={minRating} onChange={event => setMinRating(event.target.value)} />
+        <button type="button" className="button secondary" onClick={() => { setSearch(''); setCategory(''); setMinPrice(''); setMaxPrice(''); setMinRating('') }}>{t('clearFilters')}</button>
+      </div>
       <div className="store-grid">
-        {catalog?.stores.map(store => (
+        {filteredStores.map(store => (
           <article className="store-card store-tile" key={store.slug}>
             <div className="store-heading">
               <div>

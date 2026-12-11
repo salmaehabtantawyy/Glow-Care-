@@ -52,7 +52,10 @@ public static class Endpoints
             demoCatalogEnabled = environment.IsDevelopment(),
         });
 
-        api.MapGet("/catalog", async (IGlowCareData accounts, IMarketplaceData inventory, IWebHostEnvironment environment, CancellationToken ct) =>
+        api.MapGet("/catalog", async (
+            IGlowCareData accounts, IMarketplaceData inventory, IWebHostEnvironment environment,
+            string? brand, decimal? minPrice, decimal? maxPrice, string? category, decimal? minStoreRating,
+            CancellationToken ct) =>
         {
             if (environment.IsDevelopment())
             {
@@ -70,7 +73,8 @@ public static class Endpoints
                         Products = products.Select(Product).ToList(),
                     });
                 }
-                return Results.Ok(new DemoCatalogData(stores, await DeliveryProfiles(accounts, inventory, ct)));
+                var filteredDevelopmentStores = FilterStores(stores, brand, minPrice, maxPrice, category, minStoreRating);
+                return Results.Ok(new DemoCatalogData(filteredDevelopmentStores, await DeliveryProfiles(accounts, inventory, ct)));
             }
 
             var activeStores = await accounts.ListApprovedStoreOwnersAsync(ct);
@@ -89,7 +93,8 @@ public static class Endpoints
                     products.Select(Product).ToList(),
                     owner.Id));
             }
-            return Results.Ok(new DemoCatalogData(publicStores, await DeliveryProfiles(accounts, inventory, ct)));
+            var filteredPublicStores = FilterStores(publicStores, brand, minPrice, maxPrice, category, minStoreRating);
+            return Results.Ok(new DemoCatalogData(filteredPublicStores, await DeliveryProfiles(accounts, inventory, ct)));
         }).RequireAuthorization("Customer");
 
         api.MapPost("/complaints", async (
@@ -229,12 +234,38 @@ public static class Endpoints
     private static Credentials Read(IFormCollection form) => new(form["name"], form["email"], form["password"], form["language"]);
 
     private static DemoProduct Product(MarketplaceProduct p) =>
-        new(p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price,
+        new(p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Brand,
             p.Id, p.StoreOwnerId, p.Quantity, p.LowStockThreshold, p.IsAvailable,
             p.Images.Select(image => new ProductImageResponse(image.Id, $"/api/products/{p.Id}/images/{image.Id}")).ToList());
 
     private static string Slug(string value) =>
         string.Join('-', value.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    private static IReadOnlyList<DemoStore> FilterStores(
+        IReadOnlyList<DemoStore> stores, string? brand, decimal? minPrice, decimal? maxPrice,
+        string? category, decimal? minStoreRating)
+    {
+        var brandFilter = brand?.Trim();
+        var categoryFilter = category?.Trim();
+        return stores
+            .Where(store => !minStoreRating.HasValue || store.Rating >= minStoreRating.Value)
+            .Select(store =>
+            {
+                var products = store.Products
+                    .Where(product => string.IsNullOrWhiteSpace(brandFilter)
+                        || product.Brand.Contains(brandFilter, StringComparison.OrdinalIgnoreCase)
+                        || product.Name.Contains(brandFilter, StringComparison.OrdinalIgnoreCase))
+                    .Where(product => !minPrice.HasValue || product.Price >= minPrice.Value)
+                    .Where(product => !maxPrice.HasValue || product.Price <= maxPrice.Value)
+                    .Where(product => string.IsNullOrWhiteSpace(categoryFilter)
+                        || product.Category.Contains(categoryFilter, StringComparison.OrdinalIgnoreCase)
+                        || product.CategoryAr.Contains(categoryFilter, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                return store with { Products = products };
+            })
+            .Where(store => store.Products.Count > 0)
+            .ToList();
+    }
 
     private static async Task<IReadOnlyList<DemoDeliveryPerson>> DeliveryProfiles(IGlowCareData accounts, IMarketplaceData marketplace, CancellationToken ct)
     {

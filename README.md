@@ -15,6 +15,7 @@ ASP.NET Core (.NET 10) API, React + TypeScript front end, EF Core + Azure SQL.
 | 14 Register store and upload documents | Done |
 | 17 Register delivery personnel and upload documents | Done |
 | 21 Approve or reject registrations (reason and email) | Done |
+| A1 Search and filter products by brand, price, category and seller rating | Done |
 | Store inventory, low-stock alerts and checkout | Local MVP |
 | Courier order claiming, area coverage, GPS tracking and chat | Local MVP |
 | Customer delivery details, order history and courier reviews | Local MVP |

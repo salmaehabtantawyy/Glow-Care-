@@ -2,6 +2,7 @@ namespace GlowCare.Api;
 
 public sealed record DemoProduct(
     string Name, string NameAr, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price,
+    string Brand = "",
     Guid Id = default, Guid StoreOwnerId = default, int Quantity = 0, int LowStockThreshold = 5, bool IsAvailable = true,
     IReadOnlyList<ProductImageResponse>? Images = null);
 

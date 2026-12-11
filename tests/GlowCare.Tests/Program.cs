@@ -73,6 +73,7 @@ var tests = new List<(string, Func<Fixture, Task>)>
         var product = new MarketplaceProduct
         {
             StoreOwnerId = Guid.NewGuid(), Name = "Cleanser", NameAr = "غسول",
+            Brand = "GlowCare Test",
             Category = "Skincare", CategoryAr = "عناية بالبشرة",
             Description = "Test product", DescriptionAr = "منتج تجريبي", Price = 10m,
             Quantity = 2, LowStockThreshold = 1,
@@ -85,6 +86,7 @@ var tests = new List<(string, Func<Fixture, Task>)>
         await data.SaveAsync();
 
         var loaded = (await f.Db.OpenMarketplace().FindProductAsync(product.Id))!;
+        Check(loaded.Brand == "GlowCare Test");
         Check(loaded.Images.Count == 1);
         Check(loaded.Images[0].ProductId == product.Id && loaded.Images[0].ContentType == "image/jpeg");
     }),

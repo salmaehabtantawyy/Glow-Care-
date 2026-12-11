@@ -9,7 +9,7 @@ interface StoreOrder {
 }
 
 const emptyProduct: ProductInput = {
-  name: '', nameAr: '', category: '', categoryAr: '', description: '', descriptionAr: '',
+  name: '', nameAr: '', brand: '', category: '', categoryAr: '', description: '', descriptionAr: '',
   price: 0, quantity: 0, lowStockThreshold: 5,
 }
 
@@ -82,7 +82,7 @@ export default function StoreOwnerDashboard() {
     setErrors([])
     try {
       await api<DemoProduct>(`/store/products/${product.id}`, {
-        name: product.name, nameAr: product.nameAr, category: product.category, categoryAr: product.categoryAr,
+        name: product.name, nameAr: product.nameAr, brand: product.brand, category: product.category, categoryAr: product.categoryAr,
         description: product.description, descriptionAr: product.descriptionAr, price: product.price,
         quantity, lowStockThreshold: product.lowStockThreshold,
       }, 'PUT')
@@ -145,6 +145,7 @@ export default function StoreOwnerDashboard() {
         <form onSubmit={addProduct} className="product-form">
           <label>{t('productName')}<input required maxLength={200} value={form.name} onChange={event => change('name', event.target.value)} /><Errors errors={errors} field="name" /></label>
           <label>{t('productNameAr')}<input maxLength={200} dir="rtl" value={form.nameAr} onChange={event => change('nameAr', event.target.value)} /><Errors errors={errors} field="nameAr" /></label>
+          <label>{t('brand')}<input maxLength={100} value={form.brand} onChange={event => change('brand', event.target.value)} /><Errors errors={errors} field="brand" /></label>
           <label>{t('category')}<input required maxLength={100} value={form.category} onChange={event => change('category', event.target.value)} /><Errors errors={errors} field="category" /></label>
           <label>{t('categoryAr')}<input maxLength={100} dir="rtl" value={form.categoryAr} onChange={event => change('categoryAr', event.target.value)} /><Errors errors={errors} field="categoryAr" /></label>
           <label>{t('description')}<textarea required maxLength={2000} value={form.description} onChange={event => change('description', event.target.value)} /><Errors errors={errors} field="description" /></label>

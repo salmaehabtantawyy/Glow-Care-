@@ -63,6 +63,7 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
         {
             e.HasKey(p => p.Id);
             e.Property(p => p.Id).ValueGeneratedNever();
+            e.Property(p => p.Brand).HasMaxLength(100);
             e.Property(p => p.Name).HasMaxLength(200);
             e.Property(p => p.NameAr).HasMaxLength(200);
             e.Property(p => p.Category).HasMaxLength(100);

@@ -18,7 +18,7 @@ export interface Config {
 }
 export interface DemoProduct {
   id: string; storeOwnerId: string; quantity: number; lowStockThreshold: number; isAvailable: boolean
-  name: string; nameAr: string; category: string; categoryAr: string
+  name: string; nameAr: string; brand: string; category: string; categoryAr: string
   description: string; descriptionAr: string; price: number
   images: ProductImage[]
 }
@@ -40,7 +40,7 @@ export interface DemoComplaint {
 }
 export interface FieldError { field: string; code: string }
 export interface ProductInput {
-  name: string; nameAr: string; category: string; categoryAr: string
+  name: string; nameAr: string; brand: string; category: string; categoryAr: string
   description: string; descriptionAr: string; price: number; quantity: number; lowStockThreshold: number
 }
 export interface OrderItem { productId: string; productName: string; unitPrice: number; quantity: number }
