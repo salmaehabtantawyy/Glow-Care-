@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, toErrors, type Config, type Complaint, type FieldError, type Registration } from '../api'
+import { api, toErrors, type Config, type Complaint, type FieldError, type Registration, type Role, type Approval } from '../api'
 import { useI18n, type Key } from '../i18n'
 import { Errors } from '../ui'
 
@@ -47,6 +47,12 @@ function Card({ item, config, onDone }: { item: Registration; config: Config; on
   )
 }
 
+interface ManagedAccount {
+  id: string; name: string; email: string; role: Role; approval: Approval
+  isSuspended: boolean; suspensionReason: string | null
+  documents: { id: string; type: string; fileName: string; expiresAt: string | null }[]
+}
+
 function ComplaintCard({ item }: { item: Complaint }) {
   const { t, lang } = useI18n()
   const categoryKey: Record<string, Key> = {
@@ -78,16 +84,34 @@ export default function Admin({ config }: { config: Config }) {
   const { t } = useI18n()
   const [items, setItems] = useState<Registration[] | null>(null)
   const [complaints, setComplaints] = useState<Complaint[] | null>(null)
+  const [accounts, setAccounts] = useState<ManagedAccount[] | null>(null)
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [category, setCategory] = useState<'stores' | 'delivery' | 'complaints'>('stores')
+  const [category, setCategory] = useState<'stores' | 'delivery' | 'accounts' | 'complaints'>('stores')
   const load = useCallback(() => {
     setErrors([])
     api<Registration[]>('/admin/registrations').then(setItems).catch(e => setErrors(current => [...current, ...toErrors(e)]))
     api<Complaint[]>('/admin/complaints').then(setComplaints).catch(e => setErrors(current => [...current, ...toErrors(e)]))
+    api<ManagedAccount[]>('/admin/accounts').then(setAccounts).catch(e => setErrors(current => [...current, ...toErrors(e)]))
   }, [])
   useEffect(load, [load])
   const storeRequests = items?.filter(item => item.role === 'StoreOwner') ?? []
   const deliveryRequests = items?.filter(item => item.role === 'DeliveryPersonnel') ?? []
+
+  async function suspendAccount(account: ManagedAccount) {
+    const reason = window.prompt(t('suspensionReason'))
+    if (!reason?.trim()) return
+    try {
+      await api(`/admin/accounts/${account.id}/suspend`, { reason })
+      load()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
+  async function reactivateAccount(account: ManagedAccount) {
+    try {
+      await api(`/admin/accounts/${account.id}/reactivate`, {})
+      load()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
 
   return (
     <section className="admin-dashboard">
@@ -105,6 +129,10 @@ export default function Admin({ config }: { config: Config }) {
           aria-controls="delivery-requests-panel" onClick={() => setCategory('delivery')}>
           {t('deliveryRequests')} <span className="admin-tab-count">{items === null ? '…' : deliveryRequests.length}</span>
         </button>
+        <button id="accounts-tab" role="tab" aria-selected={category === 'accounts'}
+          aria-controls="accounts-panel" onClick={() => setCategory('accounts')}>
+          {t('accounts')} <span className="admin-tab-count">{accounts === null ? '…' : accounts.length}</span>
+        </button>
         <button id="complaints-tab" role="tab" aria-selected={category === 'complaints'}
           aria-controls="complaints-panel" onClick={() => setCategory('complaints')}>
           {t('complaints')} <span className="admin-tab-count">{complaints === null ? '…' : complaints.length}</span>
@@ -119,6 +147,26 @@ export default function Admin({ config }: { config: Config }) {
         {items === null && <p>{t('loading')}</p>}
         {items !== null && deliveryRequests.length === 0 && <p>{t('noDeliveryRequests')}</p>}
         {deliveryRequests.map(item => <Card key={item.id} item={item} config={config} onDone={load} />)}
+      </section>}
+      {category === 'accounts' && <section id="accounts-panel" className="admin-tab-panel" role="tabpanel" aria-labelledby="accounts-tab">
+        {accounts === null && <p>{t('loading')}</p>}
+        {accounts?.map(account => (
+          <article className="card" key={account.id}>
+            <h2>{account.name}</h2>
+            <dl>
+              <dt>{t('email')}</dt><dd><bdi>{account.email}</bdi></dd>
+              <dt>{t('accountType')}</dt><dd>{t(account.role)}</dd>
+              <dt>{t('status')}</dt><dd>{account.isSuspended ? t('suspended') : t('active')}</dd>
+              {account.suspensionReason && <><dt>{t('suspensionReason')}</dt><dd>{account.suspensionReason}</dd></>}
+            </dl>
+            {account.documents.map(document => <p key={document.id}>
+              {document.fileName} · {document.expiresAt ? new Date(document.expiresAt).toLocaleDateString() : t('noExpiry')}
+            </p>)}
+            {account.isSuspended
+              ? <button className="small" onClick={() => void reactivateAccount(account)}>{t('reactivate')}</button>
+              : <button className="small secondary" onClick={() => void suspendAccount(account)}>{t('suspend')}</button>}
+          </article>
+        ))}
       </section>}
       {category === 'complaints' && <section id="complaints-panel" className="admin-tab-panel" role="tabpanel" aria-labelledby="complaints-tab">
         {complaints === null && <p>{t('loading')}</p>}

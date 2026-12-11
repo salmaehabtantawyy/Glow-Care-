@@ -87,6 +87,34 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(verify.DeliveryExceptionReason == "Customer refused");
         Check(verify.DeliveryResolutionStatus == DeliveryResolutionStatus.ReturnedToStore);
     }),
+    ("suspended and expired-document accounts cannot log in", async f =>
+    {
+        await f.Accounts().RegisterCustomerAsync(f.Person("suspended@example.com"));
+        var token = await f.VerifyLatestAsync();
+        var accountData = f.Db.Open();
+        var account = (await accountData.FindByEmailAsync("suspended@example.com"))!;
+        account.IsSuspended = true;
+        account.SuspensionReason = "Review required";
+        account.SuspendedAt = f.Clock.Now;
+        account.Version = Guid.NewGuid();
+        await accountData.SaveAsync();
+
+        Check((await f.Accounts().LogInAsync("suspended@example.com", Fixture.Password)).Errors[0].Code == "account_suspended");
+
+        await f.Accounts().RegisterCustomerAsync(f.Person("expired@example.com"));
+        await f.VerifyLatestAsync();
+        var expired = await f.Db.Open().FindByEmailAsync("expired@example.com");
+        expired!.Documents.Add(new AccountDocument
+        {
+            AccountId = expired.Id, Type = DocumentType.NationalId,
+            FileName = "id.pdf", ContentType = "application/pdf",
+            StorageKey = "test", Size = 10, ExpiresAt = f.Clock.Now.AddDays(-1),
+        });
+        expired.Version = Guid.NewGuid();
+        await f.Db.Open().SaveAsync();
+        Check(!expired.CanOperate);
+        Check((await f.Accounts().LogInAsync("expired@example.com", Fixture.Password)).Errors[0].Code == "account_suspended");
+    }),
     ("courier status sequence persists through pickup transit and arrival", async f =>
     {
         var data = f.Db.OpenMarketplace();

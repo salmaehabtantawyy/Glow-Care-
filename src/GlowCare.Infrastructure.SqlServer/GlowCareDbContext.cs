@@ -40,6 +40,7 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.Property(a => a.VerificationTokenHash).HasMaxLength(64);
             e.HasIndex(a => a.VerificationTokenHash);
             e.Property(a => a.StoreName).HasMaxLength(200);
+            e.Property(a => a.SuspensionReason).HasMaxLength(2000);
             e.Property(a => a.WorkingArea).HasMaxLength(100);
             e.Property(a => a.DeliveryAddress).HasMaxLength(1000);
             e.Property(a => a.VehicleDetails).HasMaxLength(1000);
@@ -248,6 +249,13 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
     public async Task<IReadOnlyList<Account>> ListApprovedDeliveryPersonnelAsync(CancellationToken ct = default) =>
         await Accounts.Where(a => a.Role == Role.DeliveryPersonnel && a.EmailVerified && a.Approval == ApprovalStatus.Approved)
             .OrderBy(a => a.Name).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Account>> ListAccountsAsync(Role? role = null, CancellationToken ct = default)
+    {
+        var query = WithDocuments.AsQueryable();
+        if (role is not null) query = query.Where(a => a.Role == role);
+        return await query.OrderBy(a => a.Name).ToListAsync(ct);
+    }
 
     public async Task<IReadOnlyList<OutboxEmail>> ListDueEmailsAsync(DateTimeOffset now, int take, CancellationToken ct = default) =>
         await Emails.Where(m => m.SentAt == null && m.NextAttemptAt <= now)

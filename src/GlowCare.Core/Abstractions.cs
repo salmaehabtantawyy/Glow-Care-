@@ -10,6 +10,7 @@ public interface IGlowCareData
     Task<IReadOnlyList<Account>> ListPendingApprovalsAsync(CancellationToken ct = default);
     Task<IReadOnlyList<Account>> ListApprovedStoreOwnersAsync(CancellationToken ct = default);
     Task<IReadOnlyList<Account>> ListApprovedDeliveryPersonnelAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<Account>> ListAccountsAsync(Role? role = null, CancellationToken ct = default);
     Task<IReadOnlyList<OutboxEmail>> ListDueEmailsAsync(DateTimeOffset now, int take, CancellationToken ct = default);
     void Add(Account account);
     void Add(OutboxEmail email);

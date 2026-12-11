@@ -10,6 +10,8 @@ public sealed record LoginRequest(string? Email, string? Password);
 public sealed record TokenRequest(string? Token);
 public sealed record EmailRequest(string? Email);
 public sealed record RejectRequest(string? Reason);
+public sealed record SuspendRequest(string? Reason);
+public sealed record DocumentExpiryRequest(DateTimeOffset? ExpiresAt);
 public sealed record ComplaintRequest(string? Type, string? Subject, string? Message, Guid? OrderId, Guid? ProductId);
 
 public static class Endpoints
@@ -20,13 +22,15 @@ public static class Endpoints
     {
         a.Id, a.Name, a.Email, role = a.Role.ToString(), approval = a.Approval.ToString(),
         a.RejectionReason, a.CanOperate, a.StoreName, a.WorkingArea, a.DeliveryAddress, a.CanDeliverNationwide,
+        a.IsSuspended, a.SuspensionReason, a.SuspendedAt, a.ReactivatedAt,
     };
 
     private static object Registration(Account a) => new
     {
         a.Id, a.Name, a.Email, role = a.Role.ToString(), approval = a.Approval.ToString(),
         a.CreatedAt, a.StoreName, a.WorkingArea, a.DeliveryAddress, a.CanDeliverNationwide, a.VehicleDetails,
-        documents = a.Documents.Select(d => new { d.Id, type = d.Type.ToString(), d.FileName, d.Size }),
+        a.IsSuspended, a.SuspensionReason, a.SuspendedAt,
+        documents = a.Documents.Select(d => new { d.Id, type = d.Type.ToString(), d.FileName, d.Size, d.ExpiresAt }),
     };
 
     public static IResult Fail(IReadOnlyList<Error> errors)
@@ -236,6 +240,68 @@ public static class Endpoints
 
         admin.MapGet("/registrations", async (IGlowCareData data, CancellationToken ct) =>
             Results.Ok((await data.ListPendingApprovalsAsync(ct)).Select(Registration)));
+
+        admin.MapGet("/accounts", async (IGlowCareData data, CancellationToken ct) =>
+            Results.Ok((await data.ListAccountsAsync(ct: ct)).Select(a => new
+            {
+                a.Id, a.Name, a.Email, role = a.Role.ToString(), approval = a.Approval.ToString(),
+                a.IsSuspended, a.SuspensionReason, a.SuspendedAt, a.ReactivatedAt,
+                documents = a.Documents.Select(d => new { d.Id, type = d.Type.ToString(), d.FileName, d.ExpiresAt }),
+            })));
+
+        admin.MapPost("/accounts/{id:guid}/suspend", async (
+            Guid id, SuspendRequest body, ClaimsPrincipal user, IGlowCareData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            var reason = body.Reason?.Trim();
+            if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000)
+                return Fail([new("reason", "invalid_value")]);
+            var account = await data.FindByIdAsync(id, ct);
+            if (account is null) return Fail([new("", "not_found")]);
+            account.IsSuspended = true;
+            account.SuspensionReason = reason;
+            account.SuspendedAt = clock.GetUtcNow();
+            account.SuspendedBy = user.UserId();
+            account.ReactivatedAt = null;
+            account.ReactivatedBy = null;
+            account.Version = Guid.NewGuid();
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
+
+        admin.MapPost("/accounts/{id:guid}/reactivate", async (
+            Guid id, ClaimsPrincipal user, IGlowCareData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            var account = await data.FindByIdAsync(id, ct);
+            if (account is null) return Fail([new("", "not_found")]);
+            account.IsSuspended = false;
+            account.SuspensionReason = null;
+            account.ReactivatedAt = clock.GetUtcNow();
+            account.ReactivatedBy = user.UserId();
+            account.Version = Guid.NewGuid();
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
+
+        admin.MapPut("/accounts/{id:guid}/documents/{documentId:guid}/expiry", async (
+            Guid id, Guid documentId, DocumentExpiryRequest body, IGlowCareData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            var account = await data.FindByIdAsync(id, ct);
+            var document = account?.Documents.FirstOrDefault(d => d.Id == documentId);
+            if (document is null) return Fail([new("", "not_found")]);
+            document.ExpiresAt = body.ExpiresAt;
+            if (body.ExpiresAt.HasValue && body.ExpiresAt.Value <= clock.GetUtcNow())
+            {
+                account!.IsSuspended = true;
+                account.SuspensionReason = "Required document expired";
+                account.SuspendedAt = clock.GetUtcNow();
+            }
+            account!.Version = Guid.NewGuid();
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
 
         admin.MapGet("/complaints", async (IGlowCareData accounts, IMarketplaceData marketplace, CancellationToken ct) =>
         {

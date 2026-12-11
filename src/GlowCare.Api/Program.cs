@@ -31,7 +31,9 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     {
         var data = c.HttpContext.RequestServices.GetRequiredService<IGlowCareData>();
         var account = await data.FindByIdAsync(c.Principal!.UserId(), c.HttpContext.RequestAborted);
-        if (account is null || !account.EmailVerified || !c.Principal!.IsInRole(account.Role.ToString()))
+        if (account is null || !account.EmailVerified || account.IsSuspended
+            || account.Documents.Any(d => d.ExpiresAt.HasValue && d.ExpiresAt.Value <= DateTimeOffset.UtcNow)
+            || !c.Principal!.IsInRole(account.Role.ToString()))
         {
             c.RejectPrincipal();
             await c.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);

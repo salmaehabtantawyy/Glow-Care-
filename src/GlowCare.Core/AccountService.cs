@@ -82,6 +82,17 @@ public sealed class AccountService(
             return Result<Account>.Fail("", "invalid_credentials");
         }
         if (!account.EmailVerified) return Result<Account>.Fail("", "email_not_verified");
+        if (account.IsSuspended) return Result<Account>.Fail("", "account_suspended");
+        var expiredDocument = account.Documents.FirstOrDefault(d => d.ExpiresAt.HasValue && d.ExpiresAt.Value <= clock.GetUtcNow());
+        if (expiredDocument is not null)
+        {
+            account.IsSuspended = true;
+            account.SuspensionReason = "Required document expired";
+            account.SuspendedAt = clock.GetUtcNow();
+            account.Version = Guid.NewGuid();
+            await data.SaveAsync(ct);
+            return Result<Account>.Fail("", "account_suspended");
+        }
         // Pending or rejected store owners and couriers may sign in to see their status; CanOperate stays false.
         return Result<Account>.Success(account);
     }

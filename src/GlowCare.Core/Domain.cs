@@ -23,6 +23,12 @@ public sealed class Account
     public DateTimeOffset CreatedAt { get; set; }
     public string? VerificationTokenHash { get; set; }
     public DateTimeOffset? VerificationExpiresAt { get; set; }
+    public bool IsSuspended { get; set; }
+    public string? SuspensionReason { get; set; }
+    public DateTimeOffset? SuspendedAt { get; set; }
+    public Guid? SuspendedBy { get; set; }
+    public DateTimeOffset? ReactivatedAt { get; set; }
+    public Guid? ReactivatedBy { get; set; }
 
     // Store owner registration
     public string? StoreName { get; set; }
@@ -44,7 +50,9 @@ public sealed class Account
     public bool RequiresApproval => Role is Role.StoreOwner or Role.DeliveryPersonnel;
 
     /// <summary>True when the user may carry out the operations of their role.</summary>
-    public bool CanOperate => EmailVerified && (!RequiresApproval || Approval == ApprovalStatus.Approved);
+    public bool CanOperate => EmailVerified && !IsSuspended
+        && (!RequiresApproval || Approval == ApprovalStatus.Approved)
+        && !Documents.Any(d => d.ExpiresAt.HasValue && d.ExpiresAt.Value <= DateTimeOffset.UtcNow);
 }
 
 public sealed class StoreAreaDeliveryFee
@@ -66,6 +74,7 @@ public sealed class AccountDocument
     public required string ContentType { get; set; }
     public required string StorageKey { get; set; }
     public long Size { get; set; }
+    public DateTimeOffset? ExpiresAt { get; set; }
 }
 
 /// <summary>Email saved in the same transaction as the change that caused it, then sent with retries.</summary>

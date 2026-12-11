@@ -210,6 +210,14 @@ public sealed class JsonFileDatabase(string? path = null)
                     .OrderBy(a => a.Name).Select(Track).ToList());
         }
 
+        public Task<IReadOnlyList<Account>> ListAccountsAsync(Role? role = null, CancellationToken ct = default)
+        {
+            lock (db._gate)
+                return Task.FromResult<IReadOnlyList<Account>>(db._state.Accounts
+                    .Where(a => role is null || a.Role == role)
+                    .OrderBy(a => a.Name).Select(Track).ToList());
+        }
+
         public Task<IReadOnlyList<OutboxEmail>> ListDueEmailsAsync(DateTimeOffset now, int take, CancellationToken ct)
         {
             lock (db._gate)

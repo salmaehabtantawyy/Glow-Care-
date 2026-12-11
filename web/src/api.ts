@@ -5,6 +5,7 @@ export interface Me {
   id: string; name: string; email: string; role: Role; approval: Approval
   rejectionReason: string | null; canOperate: boolean; storeName: string | null; workingArea: string | null
   deliveryAddress: string | null; canDeliverNationwide: boolean
+  isSuspended: boolean; suspensionReason: string | null
 }
 export interface Registration {
   id: string; name: string; email: string; role: Role; createdAt: string
