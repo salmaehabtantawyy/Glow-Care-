@@ -12,6 +12,7 @@ public enum OrderStatus
     Completed,
     DeliveryFailed,
     ReturnedToStore,
+    Cancelled,
 }
 
 public sealed class MarketplaceProduct
@@ -61,6 +62,11 @@ public sealed class MarketplaceOrder
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
+    public Guid? CancelledBy { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public string? CancellationReason { get; set; }
+    public decimal? RefundAmount { get; set; }
+    public string? DeliveryFeeResponsibility { get; set; }
     public decimal DeliveryFee { get; set; }
     public int EstimatedDeliveryTimeMinutes { get; set; }
     public List<MarketplaceOrderItem> Items { get; set; } = [];

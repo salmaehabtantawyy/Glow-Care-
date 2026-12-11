@@ -320,6 +320,7 @@ export function CustomerOrders() {
   const [reviewed, setReviewed] = useState<string[]>([])
   const [productReviewed, setProductReviewed] = useState<string[]>([])
   const [storeReviewed, setStoreReviewed] = useState<string[]>([])
+  const [cancellationReasons, setCancellationReasons] = useState<Record<string, string>>({})
   const [errors, setErrors] = useState<FieldError[]>([])
 
   useEffect(() => {
@@ -352,6 +353,21 @@ export function CustomerOrders() {
     try {
       await api(`/orders/${orderId}/store-review`, { rating, comment: '' })
       setStoreReviewed(current => current.includes(orderId) ? current : [...current, orderId])
+      setErrors([])
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
+  async function cancelOrder(orderId: string) {
+    const reason = cancellationReasons[orderId]?.trim()
+    if (!reason) {
+      setErrors([{ field: 'reason', code: 'invalid_cancellation_reason' }])
+      return
+    }
+    try {
+      await api(`/orders/${orderId}/cancel`, { reason })
+      setOrders(current => current.map(order => order.id === orderId
+        ? { ...order, status: 'Cancelled', cancellationReason: reason, cancelledAt: new Date().toISOString() }
+        : order))
       setErrors([])
     } catch (error) { setErrors(toErrors(error)) }
   }
@@ -391,6 +407,12 @@ export function CustomerOrders() {
               <MapPreview label={t('courierLocation')} latitude={order.currentLatitude} longitude={order.currentLongitude} />
               <MapPreview label={t('deliveryDestination')} latitude={order.destinationLatitude} longitude={order.destinationLongitude} />
             </div>
+            {(order.status === 'Confirmed' || order.status === 'Preparing' || order.status === 'ReadyForPickup') && <div className="field">
+              <label htmlFor={`cancel-${order.id}`}>{t('cancellationReason')}</label>
+              <input id={`cancel-${order.id}`} maxLength={1000} value={cancellationReasons[order.id] ?? ''}
+                onChange={event => setCancellationReasons(current => ({ ...current, [order.id]: event.target.value }))} />
+              <button className="small secondary" onClick={() => void cancelOrder(order.id)}>{t('cancelOrder')}</button>
+            </div>}
             {(order.status === 'Confirmed' || order.status === 'Preparing' || order.status === 'ReadyForPickup' || order.status === 'PickedUp' || order.status === 'InTransit' || order.status === 'Arrived') && <OrderChat orderId={order.id} />}
             {order.status === 'Delivered' && <button className="small" onClick={() => void confirmReceived(order.id)}>{t('confirmReceived')}</button>}
             {order.status === 'Completed' && !reviewed.includes(order.id) && <div className="rating-picker">

@@ -19,6 +19,8 @@ public sealed record ChatRequest(string? Message);
 public sealed record ReviewRequest(int Rating, string? Comment);
 public sealed record ProductReviewRequest(Guid ProductId, int Rating, string? Comment);
 public sealed record StoreReviewRequest(int Rating, string? Comment);
+public sealed record CancellationRequest(string? Reason);
+public sealed record AdminCancellationRequest(decimal? RefundAmount, string? DeliveryFeeResponsibility);
 public sealed record OrderStatusRequest(string? Status, string? Note);
 /// <summary>Store-wide default and optional area-specific delivery pricing.</summary>
 public sealed record DeliveryAreaFeeRequest(string? AreaCode, decimal Fee, int EstimatedDeliveryMinutes);
@@ -29,7 +31,7 @@ public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, st
 /// <summary>Order line stored with its purchase-time name and price.</summary>
 public sealed record OrderItemResponse(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity);
 /// <summary>Full order details for its customer or assigned courier.</summary>
-public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, DateTimeOffset? CompletedAt, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total, IReadOnlyList<OrderStatusHistoryResponse> Timeline);
+public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, DateTimeOffset? CompletedAt, Guid? CancelledBy, DateTimeOffset? CancelledAt, string? CancellationReason, decimal? RefundAmount, string? DeliveryFeeResponsibility, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total, IReadOnlyList<OrderStatusHistoryResponse> Timeline);
 public sealed record DeliveryFeeQuote(Guid StoreOwnerId, decimal Fee, int EstimatedDeliveryMinutes);
 public sealed record OrderStatusHistoryResponse(string Status, Guid? ChangedBy, string Note, DateTimeOffset ChangedAt);
 
@@ -314,6 +316,34 @@ public static class MarketplaceEndpoints
             await data.SaveAsync(ct);
             return Results.NoContent();
         });
+        customer.MapPost("/orders/{id:guid}/cancel", async (
+            Guid id, CancellationRequest body, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            var reason = body.Reason?.Trim();
+            if (string.IsNullOrWhiteSpace(reason) || reason.Length > 1000)
+                return Endpoints.Fail([new("reason", "invalid_cancellation_reason")]);
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null || order.CustomerId != user.UserId())
+                return Endpoints.Fail([new("", "not_found")]);
+            if (order.Status is not (OrderStatus.Confirmed or OrderStatus.Preparing or OrderStatus.ReadyForPickup))
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            foreach (var item in order.Items)
+            {
+                var product = await data.FindProductAsync(item.ProductId, ct);
+                if (product is null) return Endpoints.Fail([new("items", "stock_unavailable")]);
+                product.Quantity += item.Quantity;
+                product.IsAvailable = true;
+                product.Version = Guid.NewGuid();
+            }
+            var now = clock.GetUtcNow();
+            order.CancelledBy = user.UserId();
+            order.CancelledAt = now;
+            order.CancellationReason = reason;
+            AddStatus(order, OrderStatus.Cancelled, user.UserId(), "Customer cancelled the order", now);
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
         customer.MapPost("/orders/{id:guid}/product-review", async (
             Guid id, ProductReviewRequest body, ClaimsPrincipal user, IMarketplaceData data,
             TimeProvider clock, CancellationToken ct) =>
@@ -502,6 +532,25 @@ public static class MarketplaceEndpoints
             await data.SaveAsync(ct);
             return Results.NoContent();
         }).RequireAuthorization();
+        var administrator = api.MapGroup("/admin").RequireAuthorization("Administrator");
+        administrator.MapPut("/orders/{id:guid}/cancellation", async (
+            Guid id, AdminCancellationRequest body, IMarketplaceData data, CancellationToken ct) =>
+        {
+            var errors = new List<Error>();
+            if (body.RefundAmount is < 0 or > 100000) errors.Add(new("refundAmount", "invalid_value"));
+            if (body.DeliveryFeeResponsibility is not null
+                && body.DeliveryFeeResponsibility is not ("Customer" or "Store" or "GlowCare"))
+                errors.Add(new("deliveryFeeResponsibility", "invalid_value"));
+            if (errors.Count > 0) return Endpoints.Fail(errors);
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null) return Endpoints.Fail([new("", "not_found")]);
+            order.RefundAmount = body.RefundAmount;
+            order.DeliveryFeeResponsibility = body.DeliveryFeeResponsibility;
+            order.Version = Guid.NewGuid();
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
+
         customer.MapPost("/orders/{id:guid}/review", async (Guid id, ReviewRequest body, ClaimsPrincipal user, IMarketplaceData data, TimeProvider clock, CancellationToken ct) =>
         {
             if (body.Rating is < 1 or > 5 || body.Comment?.Trim().Length > 1000)
@@ -749,7 +798,9 @@ public static class MarketplaceEndpoints
         return new OrderResponse(order.Id, order.Status.ToString(), storeName, courierName, order.DestinationAddress,
             order.DestinationArea, order.PhoneNumber, order.AdditionalPhoneNumber, order.PaymentMethod,
             order.DestinationLatitude, order.DestinationLongitude, order.CurrentLatitude, order.CurrentLongitude,
-            order.CreatedAt, order.DeliveredAt, order.CompletedAt, items, subtotal, order.DeliveryFee,
+            order.CreatedAt, order.DeliveredAt, order.CompletedAt, order.CancelledBy, order.CancelledAt,
+            order.CancellationReason, order.RefundAmount, order.DeliveryFeeResponsibility,
+            items, subtotal, order.DeliveryFee,
             order.EstimatedDeliveryTimeMinutes, subtotal + order.DeliveryFee, timeline);
     }
 

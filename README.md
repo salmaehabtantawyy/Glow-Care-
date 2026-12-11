@@ -22,7 +22,7 @@ ASP.NET Core (.NET 10) API, React + TypeScript front end, EF Core + Azure SQL.
 | A5 Customer confirms receipt and completes delivery | Done |
 | A6 Product and store ratings/reviews after receipt | Done |
 | A7 Persisted order-linked complaints | Done |
-| A8 Customer cancellation until courier pickup | In progress |
+| A8 Customer cancellation until courier pickup | Done |
 | Store inventory, low-stock alerts and checkout | Local MVP |
 | Courier order claiming, area coverage, GPS tracking and chat | Local MVP |
 | Customer delivery details, order history and courier reviews | Local MVP |

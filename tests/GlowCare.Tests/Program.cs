@@ -208,6 +208,33 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(verify.Type == ComplaintType.Store);
         Check(verify.Subject == "Damaged packaging");
     }),
+    ("cancellation persists fields and can be completed by administrator", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var order = new MarketplaceOrder
+        {
+            CustomerId = Guid.NewGuid(), StoreOwnerId = Guid.NewGuid(),
+            DestinationAddress = "Test address", DestinationArea = "a1", PhoneNumber = "123456789",
+            Status = OrderStatus.Cancelled,
+            CancelledBy = Guid.NewGuid(), CancelledAt = f.Clock.Now,
+            CancellationReason = "Customer changed plans",
+        };
+        data.Add(order);
+        await data.SaveAsync();
+
+        var update = f.Db.OpenMarketplace();
+        var loaded = (await update.FindOrderAsync(order.Id))!;
+        loaded.RefundAmount = 55m;
+        loaded.DeliveryFeeResponsibility = "Store";
+        loaded.Version = Guid.NewGuid();
+        await update.SaveAsync();
+
+        var verify = (await f.Db.OpenMarketplace().FindOrderAsync(order.Id))!;
+        Check(verify.CancelledAt == f.Clock.Now);
+        Check(verify.CancellationReason == "Customer changed plans");
+        Check(verify.RefundAmount == 55m);
+        Check(verify.DeliveryFeeResponsibility == "Store");
+    }),
     ("verification link expires and can be resent", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));
