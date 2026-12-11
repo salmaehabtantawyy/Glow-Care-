@@ -17,6 +17,8 @@ ASP.NET Core (.NET 10) API, React + TypeScript front end, EF Core + Azure SQL.
 | 21 Approve or reject registrations (reason and email) | Done |
 | A1 Search and filter products by brand, price, category and seller rating | Done |
 | A2 Compare matching products and store delivery fees | Local MVP |
+| A3 Store default and area delivery fees shown before checkout | Done |
+| A4 Full order status tracking timeline | In progress |
 | Store inventory, low-stock alerts and checkout | Local MVP |
 | Courier order claiming, area coverage, GPS tracking and chat | Local MVP |
 | Customer delivery details, order history and courier reviews | Local MVP |
@@ -145,6 +147,7 @@ All are settings under `GlowCare` or `Limits`, or easy to change.
 - Registrations appear for review only after the email is verified.
 - The first administrator is created from configuration.
 - The areas in `appsettings.Development.json` are placeholders.
+- A store's default delivery fee and estimated time apply unless it defines an area override. The checkout recomputes fees from persisted store settings and adds them to the merchandise subtotal.
 
 ## Open questions
 

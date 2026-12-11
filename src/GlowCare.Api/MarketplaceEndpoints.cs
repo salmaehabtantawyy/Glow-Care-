@@ -17,13 +17,17 @@ public sealed record LocationRequest(decimal Latitude, decimal Longitude);
 public sealed record ChatRequest(string? Message);
 /// <summary>Customer rating and written review after a delivery.</summary>
 public sealed record ReviewRequest(int Rating, string? Comment);
+/// <summary>Store-wide default and optional area-specific delivery pricing.</summary>
+public sealed record DeliveryAreaFeeRequest(string? AreaCode, decimal Fee, int EstimatedDeliveryMinutes);
+public sealed record StoreDeliverySettingsRequest(decimal DefaultFee, int DefaultEstimatedDeliveryMinutes, IReadOnlyList<DeliveryAreaFeeRequest>? AreaFees);
 
 /// <summary>Product inventory visible to a store owner or customer.</summary>
 public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, string NameAr, string Brand, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price, int Quantity, int LowStockThreshold, bool IsAvailable, IReadOnlyList<ProductImageResponse> Images);
 /// <summary>Order line stored with its purchase-time name and price.</summary>
 public sealed record OrderItemResponse(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity);
 /// <summary>Full order details for its customer or assigned courier.</summary>
-public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, IReadOnlyList<OrderItemResponse> Items, decimal Total);
+public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total);
+public sealed record DeliveryFeeQuote(Guid StoreOwnerId, decimal Fee, int EstimatedDeliveryMinutes);
 
 public static class MarketplaceEndpoints
 {
@@ -48,8 +52,64 @@ public static class MarketplaceEndpoints
             {
                 o.Id, status = o.Status.ToString(), o.DestinationArea, o.CreatedAt, o.DeliveredAt,
                 items = o.Items.Select(i => new { i.ProductName, i.Quantity, i.UnitPrice }),
-                total = o.Items.Sum(i => i.UnitPrice * i.Quantity),
+                subtotal = o.Items.Sum(i => i.UnitPrice * i.Quantity),
+                o.DeliveryFee, o.EstimatedDeliveryTimeMinutes,
+                total = o.Items.Sum(i => i.UnitPrice * i.Quantity) + o.DeliveryFee,
             }));
+        });
+        store.MapGet("/delivery-settings", async (ClaimsPrincipal user, IGlowCareData accounts, CancellationToken ct) =>
+        {
+            var store = await accounts.FindByIdAsync(user.UserId(), ct);
+            if (store is null) return Endpoints.Fail([new("", "not_found")]);
+            return Results.Ok(new
+            {
+                store.DefaultDeliveryFee,
+                store.DefaultDeliveryTimeMinutes,
+                areaFees = store.DeliveryFees.Select(f => new
+                {
+                    f.AreaCode, f.Fee, f.EstimatedDeliveryMinutes,
+                }),
+            });
+        });
+        store.MapPut("/delivery-settings", async (
+            StoreDeliverySettingsRequest body, ClaimsPrincipal user, IGlowCareData accounts,
+            IOptions<GlowCareOptions> options, CancellationToken ct) =>
+        {
+            var errors = new List<Error>();
+            if (body.DefaultFee is < 0 or > 100000) errors.Add(new("defaultFee", "invalid_value"));
+            if (body.DefaultEstimatedDeliveryMinutes is < 1 or > 10080) errors.Add(new("defaultEstimatedDeliveryMinutes", "invalid_value"));
+            if (body.AreaFees is not null)
+            {
+                if (body.AreaFees.Select(f => f.AreaCode).Distinct(StringComparer.OrdinalIgnoreCase).Count() != body.AreaFees.Count)
+                    errors.Add(new("areaFees", "duplicate_item"));
+                foreach (var fee in body.AreaFees)
+                {
+                    if (string.IsNullOrWhiteSpace(fee.AreaCode) || !options.Value.Areas.Any(a => a.Code == fee.AreaCode))
+                        errors.Add(new("areaFees", "invalid_area"));
+                    if (fee.Fee is < 0 or > 100000) errors.Add(new("areaFees", "invalid_value"));
+                    if (fee.EstimatedDeliveryMinutes is < 1 or > 10080) errors.Add(new("areaFees", "invalid_value"));
+                }
+            }
+            if (errors.Count > 0) return Endpoints.Fail(errors);
+
+            var store = await accounts.FindByIdAsync(user.UserId(), ct);
+            if (store is null) return Endpoints.Fail([new("", "not_found")]);
+            store.DefaultDeliveryFee = body.DefaultFee;
+            store.DefaultDeliveryTimeMinutes = body.DefaultEstimatedDeliveryMinutes;
+            store.DeliveryFees.Clear();
+            foreach (var fee in body.AreaFees ?? [])
+            {
+                store.DeliveryFees.Add(new StoreAreaDeliveryFee
+                {
+                    StoreOwnerId = store.Id,
+                    AreaCode = fee.AreaCode!.Trim(),
+                    Fee = fee.Fee,
+                    EstimatedDeliveryMinutes = fee.EstimatedDeliveryMinutes,
+                });
+            }
+            store.Version = Guid.NewGuid();
+            await accounts.SaveAsync(ct);
+            return Results.NoContent();
         });
         store.MapPost("/products", async (ProductRequest body, ClaimsPrincipal user, IMarketplaceData data, CancellationToken ct) =>
         {
@@ -163,8 +223,11 @@ public static class MarketplaceEndpoints
             }
 
             var now = clock.GetUtcNow();
-            var orders = products.GroupBy(x => x.Product.StoreOwnerId).Select(group =>
+            var orders = new List<MarketplaceOrder>();
+            foreach (var group in products.GroupBy(x => x.Product.StoreOwnerId))
             {
+                var owner = await accounts.FindByIdAsync(group.Key, ct);
+                var areaFee = owner?.DeliveryFees.FirstOrDefault(f => f.AreaCode == body.DestinationArea);
                 var order = new MarketplaceOrder
                 {
                     CustomerId = user.UserId(),
@@ -176,6 +239,8 @@ public static class MarketplaceEndpoints
                     DestinationLatitude = body.DestinationLatitude,
                     DestinationLongitude = body.DestinationLongitude,
                     CreatedAt = now,
+                    DeliveryFee = areaFee?.Fee ?? owner?.DefaultDeliveryFee ?? 25m,
+                    EstimatedDeliveryTimeMinutes = areaFee?.EstimatedDeliveryMinutes ?? owner?.DefaultDeliveryTimeMinutes ?? 60,
                 };
                 order.Items = group.Select(x => new MarketplaceOrderItem
                 {
@@ -185,8 +250,8 @@ public static class MarketplaceEndpoints
                     UnitPrice = x.Product.Price,
                     Quantity = x.Quantity,
                 }).ToList();
-                return order;
-            }).ToList();
+                orders.Add(order);
+            }
 
             foreach (var (product, quantity) in products)
             {
@@ -209,6 +274,24 @@ public static class MarketplaceEndpoints
             var orders = await data.ListOrdersAsync(customerId: user.UserId(), ct: ct);
             return Results.Ok(await Responses(orders, accounts, ct));
         });
+        customer.MapGet("/delivery-fees", async (
+            string area, string? storeIds, IGlowCareData accounts, CancellationToken ct) =>
+        {
+            var ids = (storeIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(value => Guid.TryParse(value, out var id) ? id : Guid.Empty)
+                .Where(id => id != Guid.Empty).Distinct().ToList();
+            var quotes = new List<DeliveryFeeQuote>();
+            foreach (var storeId in ids)
+            {
+                var store = await accounts.FindByIdAsync(storeId, ct);
+                if (store is null || !store.CanOperate) continue;
+                var overrideFee = store.DeliveryFees.FirstOrDefault(f => f.AreaCode == area);
+                quotes.Add(new DeliveryFeeQuote(store.Id,
+                    overrideFee?.Fee ?? store.DefaultDeliveryFee,
+                    overrideFee?.EstimatedDeliveryMinutes ?? store.DefaultDeliveryTimeMinutes));
+            }
+            return Results.Ok(quotes);
+        });
 
         var delivery = api.MapGroup("/delivery").RequireAuthorization("DeliveryPersonnel");
         delivery.MapGet("/open-orders", async (ClaimsPrincipal user, IMarketplaceData data, IGlowCareData accounts, CancellationToken ct) =>
@@ -226,7 +309,9 @@ public static class MarketplaceEndpoints
                     order.Id, status = order.Status.ToString(), storeName = owner?.StoreName ?? "Store",
                     area = order.DestinationArea, order.CreatedAt,
                     items = order.Items.Select(i => new { i.ProductName, i.Quantity }),
-                    total = order.Items.Sum(i => i.UnitPrice * i.Quantity),
+                    subtotal = order.Items.Sum(i => i.UnitPrice * i.Quantity),
+                    order.DeliveryFee, order.EstimatedDeliveryTimeMinutes,
+                    total = order.Items.Sum(i => i.UnitPrice * i.Quantity) + order.DeliveryFee,
                 });
             }
             return Results.Ok(result);
@@ -515,10 +600,12 @@ public static class MarketplaceEndpoints
     private static OrderResponse ToResponse(MarketplaceOrder order, string storeName, string? courierName)
     {
         var items = order.Items.Select(i => new OrderItemResponse(i.ProductId, i.ProductName, i.UnitPrice, i.Quantity)).ToList();
+        var subtotal = items.Sum(i => i.UnitPrice * i.Quantity);
         return new OrderResponse(order.Id, order.Status.ToString(), storeName, courierName, order.DestinationAddress,
             order.DestinationArea, order.PhoneNumber, order.AdditionalPhoneNumber, order.PaymentMethod,
             order.DestinationLatitude, order.DestinationLongitude, order.CurrentLatitude, order.CurrentLongitude,
-            order.CreatedAt, order.DeliveredAt, items, items.Sum(i => i.UnitPrice * i.Quantity));
+            order.CreatedAt, order.DeliveredAt, items, subtotal, order.DeliveryFee,
+            order.EstimatedDeliveryTimeMinutes, subtotal + order.DeliveryFee);
     }
 
     private static async Task<IReadOnlyList<OrderResponse>> Responses(IReadOnlyList<MarketplaceOrder> orders, IGlowCareData accounts, CancellationToken ct)

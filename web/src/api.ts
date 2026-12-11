@@ -49,9 +49,10 @@ export interface MarketplaceOrder {
   destinationAddress: string; destinationArea: string; phoneNumber: string; additionalPhoneNumber: string | null
   paymentMethod: string; destinationLatitude: number | null; destinationLongitude: number | null
   currentLatitude: number | null; currentLongitude: number | null; createdAt: string; deliveredAt: string | null
-  items: OrderItem[]; total: number
+  items: OrderItem[]; subtotal: number; deliveryFee: number; estimatedDeliveryTimeMinutes: number; total: number
 }
 export interface ChatMessage { id: string; senderId: string; message: string; createdAt: string }
+export interface DeliveryFeeQuote { storeOwnerId: string; fee: number; estimatedDeliveryMinutes: number }
 
 export class ApiError extends Error {
   constructor(public status: number, public errors: FieldError[]) { super(errors[0]?.code) }

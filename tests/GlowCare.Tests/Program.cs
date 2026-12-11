@@ -90,6 +90,28 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(loaded.Images.Count == 1);
         Check(loaded.Images[0].ProductId == product.Id && loaded.Images[0].ContentType == "image/jpeg");
     }),
+    ("delivery fee and estimated time persist on an order", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var order = new MarketplaceOrder
+        {
+            CustomerId = Guid.NewGuid(), StoreOwnerId = Guid.NewGuid(),
+            DestinationAddress = "Test address", DestinationArea = "a1", PhoneNumber = "123456789",
+            DeliveryFee = 35m, EstimatedDeliveryTimeMinutes = 45,
+        };
+        order.Items.Add(new MarketplaceOrderItem
+        {
+            OrderId = order.Id, ProductId = Guid.NewGuid(), ProductName = "Cleanser",
+            UnitPrice = 10m, Quantity = 2,
+        });
+        data.Add(order);
+        await data.SaveAsync();
+
+        var loaded = (await f.Db.OpenMarketplace().FindOrderAsync(order.Id))!;
+        Check(loaded.DeliveryFee == 35m);
+        Check(loaded.EstimatedDeliveryTimeMinutes == 45);
+        Check(loaded.Items[0].UnitPrice * loaded.Items[0].Quantity + loaded.DeliveryFee == 55m);
+    }),
     ("verification link expires and can be resent", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));

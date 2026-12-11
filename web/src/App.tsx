@@ -75,7 +75,7 @@ export default function App() {
             <Route path="/admin" element={
               !me ? <Navigate to="/admin/login" replace /> :
                 me.role === 'Administrator' ? <Admin config={config} /> : <p>{t('adminOnly')}</p>} />
-            <Route path="/store/dashboard" element={me?.role === 'StoreOwner' && me.canOperate ? <StoreOwnerDashboard /> : <Navigate to="/account" replace />} />
+            <Route path="/store/dashboard" element={me?.role === 'StoreOwner' && me.canOperate ? <StoreOwnerDashboard config={config} /> : <Navigate to="/account" replace />} />
             <Route path="/delivery/dashboard" element={me?.role === 'DeliveryPersonnel' && me.canOperate ? <DeliveryDashboard /> : <Navigate to="/account" replace />} />
             <Route element={me?.role === 'Customer' ? <CustomerPortal me={me} config={config} /> : <Navigate to="/login" replace />}>
               <Route path="/shop" element={<StoreDirectory />} />

@@ -1,6 +1,6 @@
 import { createContext, useEffect, useState, useContext, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { api, toErrors, type ChatMessage, type Config, type DemoCatalogData, type DemoProduct, type DemoStore, type FieldError, type MarketplaceOrder, type Me } from '../api'
+import { api, toErrors, type ChatMessage, type Config, type DeliveryFeeQuote, type DemoCatalogData, type DemoProduct, type DemoStore, type FieldError, type MarketplaceOrder, type Me } from '../api'
 import { useI18n } from '../i18n'
 import { Errors } from '../ui'
 
@@ -148,7 +148,21 @@ export function CustomerCart() {
   const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number } | null>(null)
   const [errors, setErrors] = useState<FieldError[]>([])
   const [busy, setBusy] = useState(false)
+  const [deliveryQuotes, setDeliveryQuotes] = useState<DeliveryFeeQuote[]>([])
   const total = cart.reduce((sum, line) => sum + line.product.price * line.quantity, 0)
+  const deliveryFee = deliveryQuotes.reduce((sum, quote) => sum + quote.fee, 0)
+  const estimatedDeliveryMinutes = deliveryQuotes.length === 0 ? 0 : Math.max(...deliveryQuotes.map(quote => quote.estimatedDeliveryMinutes))
+
+  useEffect(() => {
+    if (!area || cart.length === 0) {
+      setDeliveryQuotes([])
+      return
+    }
+    const storeIds = [...new Set(cart.map(line => line.product.storeOwnerId))].join(',')
+    api<DeliveryFeeQuote[]>(`/delivery-fees?area=${encodeURIComponent(area)}&storeIds=${encodeURIComponent(storeIds)}`)
+      .then(setDeliveryQuotes)
+      .catch(error => setErrors(toErrors(error)))
+  }, [area, cart])
 
   async function checkout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -216,6 +230,11 @@ export function CustomerCart() {
             </select>
             <Errors errors={errors} field="destinationArea" />
           </div>
+          {area && deliveryQuotes.length > 0 && <div className="settings-card">
+            <p><strong>{t('deliveryFee')}:</strong> {deliveryFee.toFixed(2)} {t('currency')}</p>
+            <p><strong>{t('estimatedDeliveryTime')}:</strong> {estimatedDeliveryMinutes} {t('minutes')}</p>
+            <p><strong>{t('orderTotal')}:</strong> {(total + deliveryFee).toFixed(2)} {t('currency')}</p>
+          </div>}
           <div className="field">
             <label htmlFor="checkout-phone">{t('phoneNumber')}</label>
             <input id="checkout-phone" type="tel" autoComplete="tel" required value={phone}
@@ -328,6 +347,7 @@ export function CustomerOrders() {
         {orders.map(order => (
           <article className="settings-card order-card" key={order.id}>
             <div className="order-heading"><h2>{order.storeName}</h2><span className={`badge ${order.status}`}>{t(order.status)}</span></div>
+            <p>{t('subtotal')}: {order.subtotal.toFixed(2)} {t('currency')} · {t('deliveryFee')}: {order.deliveryFee.toFixed(2)} {t('currency')} · {t('estimatedDeliveryTime')}: {order.estimatedDeliveryTimeMinutes} {t('minutes')}</p>
             <p>{t('orderTotal')}: <strong>{order.total.toFixed(2)} {t('currency')}</strong> · {t('paymentCashOnDelivery')}</p>
             <ul>{order.items.map(item => <li key={item.productId}>{lang === 'ar' ? item.productName : item.productName} × {item.quantity}</li>)}</ul>
             <p>{order.destinationAddress} · {order.phoneNumber}{order.additionalPhoneNumber ? ` / ${order.additionalPhoneNumber}` : ''}</p>

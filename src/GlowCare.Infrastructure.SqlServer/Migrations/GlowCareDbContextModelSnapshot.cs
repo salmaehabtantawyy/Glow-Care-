@@ -44,6 +44,13 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.Property<Guid?>("DecidedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<decimal>("DefaultDeliveryFee")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<int>("DefaultDeliveryTimeMinutes")
+                        .HasColumnType("int");
+
                     b.Property<string>("DeliveryAddress")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -215,6 +222,10 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.Property<DateTimeOffset?>("DeliveredAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<decimal>("DeliveryFee")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
                     b.Property<Guid?>("DeliveryPersonnelId")
                         .HasColumnType("uniqueidentifier");
 
@@ -235,6 +246,9 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.Property<decimal?>("DestinationLongitude")
                         .HasPrecision(9, 6)
                         .HasColumnType("decimal(9,6)");
+
+                    b.Property<int>("EstimatedDeliveryTimeMinutes")
+                        .HasColumnType("int");
 
                     b.Property<DateTimeOffset?>("LocationUpdatedAt")
                         .HasColumnType("datetimeoffset");
@@ -466,6 +480,38 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.ToTable("Emails");
                 });
 
+            modelBuilder.Entity("GlowCare.Core.StoreAreaDeliveryFee", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AreaCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("EstimatedDeliveryMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Fee")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<Guid>("StoreOwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreOwnerId", "AreaCode")
+                        .IsUnique();
+
+                    b.ToTable("StoreAreaDeliveryFees");
+                });
+
             modelBuilder.Entity("GlowCare.Core.AccountDocument", b =>
                 {
                     b.HasOne("GlowCare.Core.Account", null)
@@ -564,8 +610,19 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GlowCare.Core.StoreAreaDeliveryFee", b =>
+                {
+                    b.HasOne("GlowCare.Core.Account", null)
+                        .WithMany("DeliveryFees")
+                        .HasForeignKey("StoreOwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GlowCare.Core.Account", b =>
                 {
+                    b.Navigation("DeliveryFees");
+
                     b.Navigation("Documents");
                 });
 

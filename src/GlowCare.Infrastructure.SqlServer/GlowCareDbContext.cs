@@ -15,6 +15,7 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
     public DbSet<MarketplaceOrderItem> OrderItems => Set<MarketplaceOrderItem>();
     public DbSet<OrderChatMessage> ChatMessages => Set<OrderChatMessage>();
     public DbSet<DeliveryReview> DeliveryReviews => Set<DeliveryReview>();
+    public DbSet<StoreAreaDeliveryFee> StoreAreaDeliveryFees => Set<StoreAreaDeliveryFee>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -36,10 +37,21 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.Property(a => a.WorkingArea).HasMaxLength(100);
             e.Property(a => a.DeliveryAddress).HasMaxLength(1000);
             e.Property(a => a.VehicleDetails).HasMaxLength(1000);
+            e.Property(a => a.DefaultDeliveryFee).HasPrecision(12, 2);
             e.Property(a => a.Version).IsConcurrencyToken();
             e.Ignore(a => a.RequiresApproval);
             e.Ignore(a => a.CanOperate);
             e.HasMany(a => a.Documents).WithOne().HasForeignKey(d => d.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(a => a.DeliveryFees).WithOne().HasForeignKey(f => f.StoreOwnerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<StoreAreaDeliveryFee>(e =>
+        {
+            e.HasKey(f => f.Id);
+            e.Property(f => f.Id).ValueGeneratedNever();
+            e.Property(f => f.AreaCode).HasMaxLength(100);
+            e.Property(f => f.Fee).HasPrecision(12, 2);
+            e.Property(f => f.Version).IsConcurrencyToken();
+            e.HasIndex(f => new { f.StoreOwnerId, f.AreaCode }).IsUnique();
         });
         model.Entity<AccountDocument>(e =>
         {
@@ -91,6 +103,7 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.Property(o => o.PhoneNumber).HasMaxLength(40);
             e.Property(o => o.AdditionalPhoneNumber).HasMaxLength(40);
             e.Property(o => o.PaymentMethod).HasMaxLength(30);
+            e.Property(o => o.DeliveryFee).HasPrecision(12, 2);
             e.Property(o => o.Version).IsConcurrencyToken();
             e.Property(o => o.DestinationLatitude).HasPrecision(9, 6);
             e.Property(o => o.DestinationLongitude).HasPrecision(9, 6);
@@ -133,7 +146,7 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
         });
     }
 
-    private IQueryable<Account> WithDocuments => Accounts.Include(a => a.Documents);
+    private IQueryable<Account> WithDocuments => Accounts.Include(a => a.Documents).Include(a => a.DeliveryFees);
 
     public Task<Account?> FindByIdAsync(Guid id, CancellationToken ct = default) =>
         WithDocuments.FirstOrDefaultAsync(a => a.Id == id, ct);

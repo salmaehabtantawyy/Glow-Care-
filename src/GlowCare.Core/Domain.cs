@@ -26,6 +26,9 @@ public sealed class Account
 
     // Store owner registration
     public string? StoreName { get; set; }
+    public decimal DefaultDeliveryFee { get; set; } = 25m;
+    public int DefaultDeliveryTimeMinutes { get; set; } = 60;
+    public List<StoreAreaDeliveryFee> DeliveryFees { get; set; } = [];
 
     // Delivery personnel registration
     public string? WorkingArea { get; set; }
@@ -42,6 +45,16 @@ public sealed class Account
 
     /// <summary>True when the user may carry out the operations of their role.</summary>
     public bool CanOperate => EmailVerified && (!RequiresApproval || Approval == ApprovalStatus.Approved);
+}
+
+public sealed class StoreAreaDeliveryFee
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid StoreOwnerId { get; set; }
+    public required string AreaCode { get; set; }
+    public decimal Fee { get; set; }
+    public int EstimatedDeliveryMinutes { get; set; }
+    public Guid Version { get; set; } = Guid.NewGuid();
 }
 
 public sealed class AccountDocument

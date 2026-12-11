@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, toErrors, type DemoProduct, type FieldError, type ProductInput } from '../api'
+import { api, toErrors, type Config, type DemoProduct, type FieldError, type ProductInput } from '../api'
 import { useI18n } from '../i18n'
 import { Errors } from '../ui'
 
@@ -8,13 +8,19 @@ interface StoreOrder {
   items: { productName: string; quantity: number; unitPrice: number }[]
 }
 
+interface DeliverySettings {
+  defaultDeliveryFee: number
+  defaultDeliveryTimeMinutes: number
+  areaFees: { areaCode: string; fee: number; estimatedDeliveryMinutes: number }[]
+}
+
 const emptyProduct: ProductInput = {
   name: '', nameAr: '', brand: '', category: '', categoryAr: '', description: '', descriptionAr: '',
   price: 0, quantity: 0, lowStockThreshold: 5,
 }
 
-export default function StoreOwnerDashboard() {
-  const { t } = useI18n()
+export default function StoreOwnerDashboard({ config }: { config: Config }) {
+  const { t, lang } = useI18n()
   const [products, setProducts] = useState<DemoProduct[]>([])
   const [orders, setOrders] = useState<StoreOrder[]>([])
   const [form, setForm] = useState<ProductInput>(emptyProduct)
@@ -25,15 +31,20 @@ export default function StoreOwnerDashboard() {
   const [errors, setErrors] = useState<FieldError[]>([])
   const [busy, setBusy] = useState(false)
   const [uploadingImagesFor, setUploadingImagesFor] = useState<string | null>(null)
+  const [deliverySettings, setDeliverySettings] = useState<DeliverySettings | null>(null)
+  const [areaFees, setAreaFees] = useState<Record<string, { fee: number; minutes: number }>>({})
 
   async function refresh() {
     try {
-      const [items, storeOrders] = await Promise.all([
+      const [items, storeOrders, settings] = await Promise.all([
         api<DemoProduct[]>('/store/products'),
         api<StoreOrder[]>('/store/orders'),
+        api<DeliverySettings>('/store/delivery-settings'),
       ])
       setProducts(items)
       setOrders(storeOrders)
+      setDeliverySettings(settings)
+      setAreaFees(Object.fromEntries(settings.areaFees.map(item => [item.areaCode, { fee: item.fee, minutes: item.estimatedDeliveryMinutes }])))
       setStockEdits(Object.fromEntries(items.map(item => [item.id, item.quantity])))
       setErrors([])
     } catch (error) { setErrors(toErrors(error)) }
@@ -94,6 +105,24 @@ export default function StoreOwnerDashboard() {
     setForm(current => ({ ...current, [key]: value }))
   }
 
+  async function saveDeliverySettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!deliverySettings) return
+    setErrors([])
+    try {
+      await api('/store/delivery-settings', {
+        defaultFee: deliverySettings.defaultDeliveryFee,
+        defaultEstimatedDeliveryMinutes: deliverySettings.defaultDeliveryTimeMinutes,
+        areaFees: config.areas.map(area => ({
+          areaCode: area.code,
+          fee: areaFees[area.code]?.fee ?? deliverySettings.defaultDeliveryFee,
+          estimatedDeliveryMinutes: areaFees[area.code]?.minutes ?? deliverySettings.defaultDeliveryTimeMinutes,
+        })),
+      }, 'PUT')
+      await refresh()
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
   return (
     <section className="store-dashboard">
       <div className="customer-page-heading"><div><p className="eyebrow">{t('storeDashboard')}</p><h1>{t('manageShop')}</h1></div>
@@ -140,6 +169,37 @@ export default function StoreOwnerDashboard() {
           ))}
         </div>
       </section>
+      {deliverySettings && <section className="settings-card">
+        <h2>{t('deliveryFees')}</h2>
+        <form onSubmit={saveDeliverySettings} className="product-form">
+          <label>{t('defaultDeliveryFee')}
+            <input type="number" min="0" max="100000" step="0.01"
+              value={deliverySettings.defaultDeliveryFee}
+              onChange={event => setDeliverySettings(current => current ? { ...current, defaultDeliveryFee: Number(event.target.value) } : current)} />
+          </label>
+          <label>{t('defaultDeliveryTime')}
+            <input type="number" min="1" max="10080"
+              value={deliverySettings.defaultDeliveryTimeMinutes}
+              onChange={event => setDeliverySettings(current => current ? { ...current, defaultDeliveryTimeMinutes: Number(event.target.value) } : current)} />
+          </label>
+          {config.areas.map(area => (
+            <div className="field" key={area.code}>
+              <strong>{area[lang]}</strong>
+              <label>{t('deliveryFee')}
+                <input type="number" min="0" max="100000" step="0.01"
+                  value={areaFees[area.code]?.fee ?? deliverySettings.defaultDeliveryFee}
+                  onChange={event => setAreaFees(current => ({ ...current, [area.code]: { fee: Number(event.target.value), minutes: current[area.code]?.minutes ?? deliverySettings.defaultDeliveryTimeMinutes } }))} />
+              </label>
+              <label>{t('estimatedDeliveryTime')}
+                <input type="number" min="1" max="10080"
+                  value={areaFees[area.code]?.minutes ?? deliverySettings.defaultDeliveryTimeMinutes}
+                  onChange={event => setAreaFees(current => ({ ...current, [area.code]: { fee: current[area.code]?.fee ?? deliverySettings.defaultDeliveryFee, minutes: Number(event.target.value) } }))} />
+              </label>
+            </div>
+          ))}
+          <button>{t('saveDeliverySettings')}</button>
+        </form>
+      </section>}
       <details className="settings-card add-product">
         <summary><span className="add-item-icon" aria-hidden="true">＋</span>{t('addItem')}</summary>
         <form onSubmit={addProduct} className="product-form">
