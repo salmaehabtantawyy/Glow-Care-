@@ -334,6 +334,13 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.Property<DateTimeOffset?>("DeliveredAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("DeliveryExceptionAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DeliveryExceptionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<decimal>("DeliveryFee")
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
@@ -344,6 +351,21 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
 
                     b.Property<Guid?>("DeliveryPersonnelId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DeliveryResolutionAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("DeliveryResolutionBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DeliveryResolutionNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("DeliveryResolutionStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
 
                     b.Property<string>("DestinationAddress")
                         .IsRequired()
@@ -382,6 +404,9 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.Property<decimal?>("RefundAmount")
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
+
+                    b.Property<DateTimeOffset?>("ReturnToStoreAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("Status")
                         .IsRequired()

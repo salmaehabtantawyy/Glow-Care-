@@ -49,7 +49,10 @@ export default function DeliveryDashboard() {
 
   async function setStatus(id: string, status: 'InTransit' | 'Arrived' | 'DeliveryFailed' | 'ReturnedToStore') {
     try {
-      await api(`/delivery/orders/${id}/status`, { status })
+      const note = status === 'DeliveryFailed' || status === 'ReturnedToStore'
+        ? window.prompt(t(status === 'DeliveryFailed' ? 'deliveryFailedReason' : 'returnReason')) ?? undefined
+        : undefined
+      await api(`/delivery/orders/${id}/status`, { status, note })
       await refresh()
     } catch (error) { setErrors(toErrors(error)) }
   }

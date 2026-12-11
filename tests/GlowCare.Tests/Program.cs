@@ -67,6 +67,26 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check((await verify.FindProductAsync(productId))!.Quantity == 0);
         Check((await verify.ListOrdersAsync()).Count == 1);
     }),
+    ("delivery exception records reason and administrator resolution", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var order = new MarketplaceOrder
+        {
+            CustomerId = Guid.NewGuid(), StoreOwnerId = Guid.NewGuid(), Status = OrderStatus.DeliveryFailed,
+            DestinationAddress = "Test address", DestinationArea = "a1", PhoneNumber = "123456789",
+            DeliveryExceptionReason = "Customer refused",
+            DeliveryExceptionAt = f.Clock.Now,
+            DeliveryResolutionStatus = DeliveryResolutionStatus.ReturnedToStore,
+            DeliveryResolutionNote = "Send the package back",
+            DeliveryResolutionAt = f.Clock.Now,
+        };
+        data.Add(order);
+        await data.SaveAsync();
+
+        var verify = (await f.Db.OpenMarketplace().FindOrderAsync(order.Id))!;
+        Check(verify.DeliveryExceptionReason == "Customer refused");
+        Check(verify.DeliveryResolutionStatus == DeliveryResolutionStatus.ReturnedToStore);
+    }),
     ("courier status sequence persists through pickup transit and arrival", async f =>
     {
         var data = f.Db.OpenMarketplace();

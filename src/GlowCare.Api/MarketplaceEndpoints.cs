@@ -21,6 +21,7 @@ public sealed record ProductReviewRequest(Guid ProductId, int Rating, string? Co
 public sealed record StoreReviewRequest(int Rating, string? Comment);
 public sealed record CancellationRequest(string? Reason);
 public sealed record AdminCancellationRequest(decimal? RefundAmount, string? DeliveryFeeResponsibility);
+public sealed record DeliveryResolutionRequest(string? Status, string? Note, decimal? RefundAmount, string? DeliveryFeeResponsibility);
 public sealed record OrderStatusRequest(string? Status, string? Note);
 /// <summary>Store-wide default and optional area-specific delivery pricing.</summary>
 public sealed record DeliveryAreaFeeRequest(string? AreaCode, decimal Fee, int EstimatedDeliveryMinutes);
@@ -32,7 +33,7 @@ public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, st
 /// <summary>Order line stored with its purchase-time name and price.</summary>
 public sealed record OrderItemResponse(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity);
 /// <summary>Full order details for its customer or assigned courier.</summary>
-public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, DateTimeOffset? CompletedAt, Guid? CancelledBy, DateTimeOffset? CancelledAt, string? CancellationReason, decimal? RefundAmount, string? DeliveryFeeResponsibility, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total, IReadOnlyList<OrderStatusHistoryResponse> Timeline);
+public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, DateTimeOffset? CompletedAt, Guid? CancelledBy, DateTimeOffset? CancelledAt, string? CancellationReason, decimal? RefundAmount, string? DeliveryFeeResponsibility, string? DeliveryExceptionReason, DateTimeOffset? DeliveryExceptionAt, DateTimeOffset? ReturnToStoreAt, string DeliveryResolutionStatus, string? DeliveryResolutionNote, DateTimeOffset? DeliveryResolutionAt, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total, IReadOnlyList<OrderStatusHistoryResponse> Timeline);
 public sealed record DeliveryFeeQuote(Guid StoreOwnerId, decimal Fee, int EstimatedDeliveryMinutes);
 public sealed record OrderStatusHistoryResponse(string Status, Guid? ChangedBy, string Note, DateTimeOffset ChangedAt);
 
@@ -651,8 +652,19 @@ public static class MarketplaceEndpoints
                 return Endpoints.Fail([new("", "order_unavailable")]);
             if (!ValidCourierTransition(order.Status, status))
                 return Endpoints.Fail([new("", "order_unavailable")]);
-            AddStatus(order, status, user.UserId(), CleanStatusNote(body.Note, status), clock.GetUtcNow());
-            if (status == OrderStatus.Delivered) order.DeliveredAt = clock.GetUtcNow();
+            var now = clock.GetUtcNow();
+            var note = CleanStatusNote(body.Note, status);
+            AddStatus(order, status, user.UserId(), note, now);
+            if (status == OrderStatus.Delivered) order.DeliveredAt = now;
+            if (status == OrderStatus.DeliveryFailed)
+            {
+                order.DeliveryExceptionReason = note;
+                order.DeliveryExceptionAt = now;
+            }
+            if (status == OrderStatus.ReturnedToStore)
+            {
+                order.ReturnToStoreAt = now;
+            }
             await data.SaveAsync(ct);
             return Results.NoContent();
         });
@@ -700,6 +712,47 @@ public static class MarketplaceEndpoints
             if (order is null) return Endpoints.Fail([new("", "not_found")]);
             order.RefundAmount = body.RefundAmount;
             order.DeliveryFeeResponsibility = body.DeliveryFeeResponsibility;
+            order.Version = Guid.NewGuid();
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
+        administrator.MapPut("/orders/{id:guid}/delivery-resolution", async (
+            Guid id, DeliveryResolutionRequest body, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            if (!Enum.TryParse<DeliveryResolutionStatus>(body.Status, ignoreCase: true, out var resolution))
+                return Endpoints.Fail([new("status", "invalid_value")]);
+            if (body.RefundAmount is < 0 or > 100000)
+                return Endpoints.Fail([new("refundAmount", "invalid_value")]);
+            if (body.DeliveryFeeResponsibility is not null
+                && body.DeliveryFeeResponsibility is not ("Customer" or "Store" or "GlowCare"))
+                return Endpoints.Fail([new("deliveryFeeResponsibility", "invalid_value")]);
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null) return Endpoints.Fail([new("", "not_found")]);
+            if (order.Status is not (OrderStatus.DeliveryFailed or OrderStatus.ReturnedToStore))
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            var now = clock.GetUtcNow();
+            order.DeliveryResolutionStatus = resolution;
+            order.DeliveryResolutionNote = body.Note?.Trim() is { Length: > 0 } note
+                ? (note.Length <= 1000 ? note : note[..1000])
+                : null;
+            order.DeliveryResolutionAt = now;
+            order.DeliveryResolutionBy = user.UserId();
+            if (body.RefundAmount is not null) order.RefundAmount = body.RefundAmount;
+            if (body.DeliveryFeeResponsibility is not null) order.DeliveryFeeResponsibility = body.DeliveryFeeResponsibility;
+            if (resolution == DeliveryResolutionStatus.ReturnedToStore)
+            {
+                AddStatus(order, OrderStatus.ReturnedToStore, user.UserId(),
+                    order.DeliveryResolutionNote ?? "Administrator returned order to store", now);
+                order.ReturnToStoreAt ??= now;
+            }
+            else if (resolution == DeliveryResolutionStatus.Cancelled)
+            {
+                order.CancelledBy = user.UserId();
+                order.CancelledAt = now;
+                order.CancellationReason = order.DeliveryResolutionNote ?? "Delivery exception cancelled";
+                AddStatus(order, OrderStatus.Cancelled, user.UserId(), order.CancellationReason, now);
+            }
             order.Version = Guid.NewGuid();
             await data.SaveAsync(ct);
             return Results.NoContent();
@@ -956,6 +1009,8 @@ public static class MarketplaceEndpoints
             order.DestinationLatitude, order.DestinationLongitude, order.CurrentLatitude, order.CurrentLongitude,
             order.CreatedAt, order.DeliveredAt, order.CompletedAt, order.CancelledBy, order.CancelledAt,
             order.CancellationReason, order.RefundAmount, order.DeliveryFeeResponsibility,
+            order.DeliveryExceptionReason, order.DeliveryExceptionAt, order.ReturnToStoreAt,
+            order.DeliveryResolutionStatus.ToString(), order.DeliveryResolutionNote, order.DeliveryResolutionAt,
             items, subtotal, order.DeliveryFee,
             order.EstimatedDeliveryTimeMinutes, subtotal + order.DeliveryFee, timeline);
     }

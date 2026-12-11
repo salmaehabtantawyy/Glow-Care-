@@ -15,6 +15,8 @@ public enum OrderStatus
     Cancelled,
 }
 
+public enum DeliveryResolutionStatus { Pending, Rescheduled, ReturnedToStore, Refunded, Cancelled }
+
 public sealed class MarketplaceProduct
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -68,6 +70,13 @@ public sealed class MarketplaceOrder
     public string? CancellationReason { get; set; }
     public decimal? RefundAmount { get; set; }
     public string? DeliveryFeeResponsibility { get; set; }
+    public string? DeliveryExceptionReason { get; set; }
+    public DateTimeOffset? DeliveryExceptionAt { get; set; }
+    public DateTimeOffset? ReturnToStoreAt { get; set; }
+    public DeliveryResolutionStatus DeliveryResolutionStatus { get; set; } = DeliveryResolutionStatus.Pending;
+    public string? DeliveryResolutionNote { get; set; }
+    public DateTimeOffset? DeliveryResolutionAt { get; set; }
+    public Guid? DeliveryResolutionBy { get; set; }
     public decimal DeliveryFee { get; set; }
     public int EstimatedDeliveryTimeMinutes { get; set; }
     public List<MarketplaceOrderItem> Items { get; set; } = [];

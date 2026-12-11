@@ -55,6 +55,9 @@ export interface MarketplaceOrder {
   currentLatitude: number | null; currentLongitude: number | null; createdAt: string; deliveredAt: string | null; completedAt: string | null
   cancelledBy: string | null; cancelledAt: string | null; cancellationReason: string | null
   refundAmount: number | null; deliveryFeeResponsibility: string | null
+  deliveryExceptionReason: string | null; deliveryExceptionAt: string | null
+  returnToStoreAt: string | null; deliveryResolutionStatus: 'Pending' | 'Rescheduled' | 'ReturnedToStore' | 'Refunded' | 'Cancelled'
+  deliveryResolutionNote: string | null; deliveryResolutionAt: string | null
   items: OrderItem[]; subtotal: number; deliveryFee: number; estimatedDeliveryTimeMinutes: number; total: number
   timeline: { status: string; changedBy: string | null; note: string; changedAt: string }[]
 }

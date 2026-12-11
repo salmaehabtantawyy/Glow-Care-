@@ -112,6 +112,9 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.Property(o => o.CancellationReason).HasMaxLength(1000);
             e.Property(o => o.RefundAmount).HasPrecision(12, 2);
             e.Property(o => o.DeliveryFeeResponsibility).HasMaxLength(30);
+            e.Property(o => o.DeliveryExceptionReason).HasMaxLength(1000);
+            e.Property(o => o.DeliveryResolutionStatus).HasConversion<string>().HasMaxLength(30);
+            e.Property(o => o.DeliveryResolutionNote).HasMaxLength(1000);
             e.Property(o => o.DeliveryFee).HasPrecision(12, 2);
             e.Property(o => o.Version).IsConcurrencyToken();
             e.Property(o => o.DestinationLatitude).HasPrecision(9, 6);
