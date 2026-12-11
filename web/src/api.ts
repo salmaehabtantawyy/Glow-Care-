@@ -35,9 +35,10 @@ export interface DemoDeliveryPerson {
   rating: number; completedDeliveries: number; reviews: string[] | null
 }
 export interface DemoCatalogData { stores: DemoStore[]; deliveryPersonnel: DemoDeliveryPerson[] }
-export interface DemoComplaint {
+export interface Complaint {
   id: string; customer: string; email: string; type: string
-  subject: string; details: string; createdAt: string
+  subject: string; details: string; orderId: string; productId: string | null
+  storeOwnerId: string | null; deliveryPersonnelId: string | null; createdAt: string
 }
 export interface FieldError { field: string; code: string }
 export interface ProductInput {

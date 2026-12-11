@@ -196,6 +196,63 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                     b.ToTable("DeliveryReviews");
                 });
 
+            modelBuilder.Entity("GlowCare.Core.MarketplaceComplaint", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("DeliveryPersonnelId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(5000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("StoreOwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeliveryPersonnelId");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("StoreOwnerId");
+
+                    b.HasIndex("CustomerId", "CreatedAt");
+
+                    b.ToTable("Complaints");
+                });
+
             modelBuilder.Entity("GlowCare.Core.MarketplaceOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -665,6 +722,36 @@ namespace GlowCare.Infrastructure.SqlServer.Migrations
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("GlowCare.Core.MarketplaceComplaint", b =>
+                {
+                    b.HasOne("GlowCare.Core.Account", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GlowCare.Core.Account", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveryPersonnelId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("GlowCare.Core.MarketplaceOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GlowCare.Core.MarketplaceProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("GlowCare.Core.Account", null)
+                        .WithMany()
+                        .HasForeignKey("StoreOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("GlowCare.Core.MarketplaceOrder", b =>

@@ -133,3 +133,20 @@ public sealed class StoreReview
     public DateTimeOffset CreatedAt { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
 }
+
+public enum ComplaintType { Order, Product, Store, Delivery }
+
+public sealed class MarketplaceComplaint
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CustomerId { get; set; }
+    public Guid OrderId { get; set; }
+    public Guid? ProductId { get; set; }
+    public Guid? StoreOwnerId { get; set; }
+    public Guid? DeliveryPersonnelId { get; set; }
+    public ComplaintType Type { get; set; }
+    public required string Subject { get; set; }
+    public required string Message { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid Version { get; set; } = Guid.NewGuid();
+}

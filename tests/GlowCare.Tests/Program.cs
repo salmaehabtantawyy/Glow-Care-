@@ -187,6 +187,27 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(productReviews.Count == 1 && productReviews[0].Rating == 5);
         Check(storeReviews.Count == 1 && storeReviews[0].Rating == 4);
     }),
+    ("order-linked complaints persist for administrator review", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var customerId = Guid.NewGuid();
+        var storeId = Guid.NewGuid();
+        var orderId = Guid.NewGuid();
+        data.Add(new MarketplaceComplaint
+        {
+            CustomerId = customerId, OrderId = orderId, StoreOwnerId = storeId,
+            Type = ComplaintType.Store, Subject = "Damaged packaging",
+            Message = "The outer package was damaged when it arrived.",
+            CreatedAt = f.Clock.Now,
+        });
+        await data.SaveAsync();
+
+        var verify = (await f.Db.OpenMarketplace().ListComplaintsAsync())[0];
+        Check(verify.OrderId == orderId);
+        Check(verify.StoreOwnerId == storeId);
+        Check(verify.Type == ComplaintType.Store);
+        Check(verify.Subject == "Damaged packaging");
+    }),
     ("verification link expires and can be resent", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));

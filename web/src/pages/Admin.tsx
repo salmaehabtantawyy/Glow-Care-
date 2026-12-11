@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, toErrors, type Config, type DemoComplaint, type FieldError, type Registration } from '../api'
+import { api, toErrors, type Config, type Complaint, type FieldError, type Registration } from '../api'
 import { useI18n, type Key } from '../i18n'
 import { Errors } from '../ui'
 
@@ -47,25 +47,27 @@ function Card({ item, config, onDone }: { item: Registration; config: Config; on
   )
 }
 
-function ComplaintCard({ item }: { item: DemoComplaint }) {
+function ComplaintCard({ item }: { item: Complaint }) {
   const { t, lang } = useI18n()
   const categoryKey: Record<string, Key> = {
     order: 'complaintOrder',
     store: 'complaintStore',
     delivery: 'complaintDelivery',
+    product: 'complaintProduct',
     other: 'complaintOther',
   } as const
   return (
     <article className="card complaint-card">
       <div className="complaint-card-heading">
         <h3>{item.subject}</h3>
-        <span className="badge">{t('demoEntry')}</span>
       </div>
       <p>{item.details}</p>
       <dl>
         <dt>{t('complaintId')}</dt><dd><bdi>{item.id}</bdi></dd>
         <dt>{t('complaintType')}</dt><dd>{t(categoryKey[item.type] ?? 'complaintOther')}</dd>
         <dt>{t('complaintCustomer')}</dt><dd>{item.customer} (<bdi>{item.email}</bdi>)</dd>
+        <dt>{t('complaintChooseOrder')}</dt><dd><bdi>{item.orderId}</bdi></dd>
+        {item.productId && <><dt>{t('complaintChooseProduct')}</dt><dd><bdi>{item.productId}</bdi></dd></>}
         <dt>{t('complaintReceived')}</dt><dd>{new Date(item.createdAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB')}</dd>
       </dl>
     </article>
@@ -75,13 +77,13 @@ function ComplaintCard({ item }: { item: DemoComplaint }) {
 export default function Admin({ config }: { config: Config }) {
   const { t } = useI18n()
   const [items, setItems] = useState<Registration[] | null>(null)
-  const [complaints, setComplaints] = useState<DemoComplaint[] | null>(null)
+  const [complaints, setComplaints] = useState<Complaint[] | null>(null)
   const [errors, setErrors] = useState<FieldError[]>([])
   const [category, setCategory] = useState<'stores' | 'delivery' | 'complaints'>('stores')
   const load = useCallback(() => {
     setErrors([])
     api<Registration[]>('/admin/registrations').then(setItems).catch(e => setErrors(current => [...current, ...toErrors(e)]))
-    api<DemoComplaint[]>('/admin/complaints').then(setComplaints).catch(e => setErrors(current => [...current, ...toErrors(e)]))
+    api<Complaint[]>('/admin/complaints').then(setComplaints).catch(e => setErrors(current => [...current, ...toErrors(e)]))
   }, [])
   useEffect(load, [load])
   const storeRequests = items?.filter(item => item.role === 'StoreOwner') ?? []
@@ -119,7 +121,6 @@ export default function Admin({ config }: { config: Config }) {
         {deliveryRequests.map(item => <Card key={item.id} item={item} config={config} onDone={load} />)}
       </section>}
       {category === 'complaints' && <section id="complaints-panel" className="admin-tab-panel" role="tabpanel" aria-labelledby="complaints-tab">
-        <h2>{t('demoOnly')}</h2>
         {complaints === null && <p>{t('loading')}</p>}
         {complaints?.length === 0 && <p>{t('noComplaints')}</p>}
         {complaints?.map(complaint => <ComplaintCard key={complaint.id} item={complaint} />)}

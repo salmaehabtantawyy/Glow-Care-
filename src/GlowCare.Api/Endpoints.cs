@@ -10,7 +10,7 @@ public sealed record LoginRequest(string? Email, string? Password);
 public sealed record TokenRequest(string? Token);
 public sealed record EmailRequest(string? Email);
 public sealed record RejectRequest(string? Reason);
-public sealed record ComplaintRequest(string? Type, string? Subject, string? Message);
+public sealed record ComplaintRequest(string? Type, string? Subject, string? Message, Guid? OrderId, Guid? ProductId);
 
 public static class Endpoints
 {
@@ -128,16 +128,16 @@ public static class Endpoints
         api.MapPost("/complaints", async (
             ComplaintRequest body,
             ClaimsPrincipal user,
-            IGlowCareData data,
+            IGlowCareData accounts,
+            IMarketplaceData marketplace,
             TimeProvider clock,
-            IConfiguration configuration,
             CancellationToken ct) =>
         {
             var errors = new List<Error>();
             var type = body.Type?.Trim();
             var subject = body.Subject?.Trim();
             var message = body.Message?.Trim();
-            if (type is not ("order" or "store" or "delivery" or "other"))
+            if (!Enum.TryParse<ComplaintType>(type, ignoreCase: true, out var complaintType))
                 errors.Add(new("type", "invalid_complaint_type"));
             if (string.IsNullOrWhiteSpace(subject)) errors.Add(new("subject", "required"));
             else if (subject.Length > 160 || subject.Contains('\r') || subject.Contains('\n'))
@@ -145,26 +145,33 @@ public static class Endpoints
             if (string.IsNullOrWhiteSpace(message)) errors.Add(new("message", "required"));
             else if (message.Length < 10) errors.Add(new("message", "message_too_short"));
             else if (message.Length > 5000) errors.Add(new("message", "too_long"));
+            if (body.OrderId is null) errors.Add(new("orderId", "required"));
             if (errors.Count > 0) return Fail(errors);
 
-            var recipient = configuration["Complaints:Recipient"];
-            if (string.IsNullOrWhiteSpace(recipient))
-                recipient = configuration["InitialAdmin:Email"];
-            if (string.IsNullOrWhiteSpace(recipient))
-                return Results.Json(new { errors = new[] { new Error("", "complaint_recipient_not_configured") } }, statusCode: 503);
-
-            var customer = await data.FindByIdAsync(user.UserId(), ct);
+            var customer = await accounts.FindByIdAsync(user.UserId(), ct);
             if (customer is null) return Fail([new("", "not_found")]);
-            var now = clock.GetUtcNow();
-            data.Add(new OutboxEmail
+            var order = await marketplace.FindOrderAsync(body.OrderId!.Value, ct);
+            if (order is null || order.CustomerId != user.UserId()) return Fail([new("orderId", "not_found")]);
+            if (!Enum.TryParse<ComplaintType>(type, ignoreCase: true, out complaintType))
+                return Fail([new("type", "invalid_complaint_type")]);
+            if (complaintType == ComplaintType.Product)
             {
-                To = recipient,
-                Subject = $"[GlowCare complaint] {subject}",
-                Body = $"From: {customer.Name} <{customer.Email}>\nCategory: {type}\n\n{message}",
-                CreatedAt = now,
-                NextAttemptAt = now,
+                if (body.ProductId is null || !order.Items.Any(i => i.ProductId == body.ProductId))
+                    return Fail([new("productId", "not_found")]);
+            }
+            marketplace.Add(new MarketplaceComplaint
+            {
+                CustomerId = user.UserId(),
+                OrderId = order.Id,
+                ProductId = complaintType == ComplaintType.Product ? body.ProductId : null,
+                StoreOwnerId = complaintType is ComplaintType.Store or ComplaintType.Product or ComplaintType.Order ? order.StoreOwnerId : null,
+                DeliveryPersonnelId = complaintType == ComplaintType.Delivery ? order.DeliveryPersonnelId : null,
+                Type = complaintType,
+                Subject = subject!,
+                Message = message!,
+                CreatedAt = clock.GetUtcNow(),
             });
-            await data.SaveAsync(ct);
+            await marketplace.SaveAsync(ct);
             return Results.NoContent();
         }).RequireAuthorization("Customer");
 
@@ -230,10 +237,30 @@ public static class Endpoints
         admin.MapGet("/registrations", async (IGlowCareData data, CancellationToken ct) =>
             Results.Ok((await data.ListPendingApprovalsAsync(ct)).Select(Registration)));
 
-        admin.MapGet("/complaints", (IWebHostEnvironment environment, TimeProvider clock) =>
-            Results.Ok(environment.IsDevelopment()
-                ? DemoComplaints.Create(clock.GetUtcNow())
-                : Array.Empty<DemoComplaint>()));
+        admin.MapGet("/complaints", async (IGlowCareData accounts, IMarketplaceData marketplace, CancellationToken ct) =>
+        {
+            var complaints = await marketplace.ListComplaintsAsync(ct);
+            var result = new List<object>();
+            foreach (var complaint in complaints)
+            {
+                var customer = await accounts.FindByIdAsync(complaint.CustomerId, ct);
+                result.Add(new
+                {
+                    complaint.Id,
+                    customer = customer?.Name ?? "Customer",
+                    email = customer?.Email ?? "",
+                    type = complaint.Type.ToString().ToLowerInvariant(),
+                    complaint.Subject,
+                    details = complaint.Message,
+                    complaint.OrderId,
+                    complaint.ProductId,
+                    complaint.StoreOwnerId,
+                    complaint.DeliveryPersonnelId,
+                    complaint.CreatedAt,
+                });
+            }
+            return Results.Ok(result);
+        });
 
         admin.MapGet("/registrations/{id:guid}/documents/{documentId:guid}",
             async (Guid id, Guid documentId, IGlowCareData data, IDocumentStorage storage, CancellationToken ct) =>

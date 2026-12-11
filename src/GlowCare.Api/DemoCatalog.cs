@@ -17,21 +17,6 @@ public sealed record DemoDeliveryPerson(string Slug, string Name, string Descrip
 
 public sealed record DemoCatalogData(IReadOnlyList<DemoStore> Stores, IReadOnlyList<DemoDeliveryPerson> DeliveryPersonnel);
 
-public sealed record DemoComplaint(string Id, string Customer, string Email, string Type, string Subject, string Details, DateTimeOffset CreatedAt);
-
-public static class DemoComplaints
-{
-    public static IReadOnlyList<DemoComplaint> Create(DateTimeOffset now) =>
-    [
-        new("DEMO-1001", "Nadia Demo", "nadia.demo@glowcare.test", "order", "Order arrived later than expected",
-            "My skincare order arrived a day late. Please let me know how delivery estimates are handled.", now.AddHours(-2)),
-        new("DEMO-1002", "Karim Sample", "karim.sample@glowcare.test", "store", "Product packaging was damaged",
-            "The moisturizer container was cracked when I opened the parcel. The product appears unused.", now.AddHours(-7)),
-        new("DEMO-1003", "Salma Example", "salma.example@glowcare.test", "delivery", "Delivery update was unclear",
-            "I could not tell when the courier would arrive and would appreciate clearer delivery updates.", now.AddDays(-1)),
-    ];
-}
-
 public static class DemoCatalog
 {
     public static IReadOnlyList<DemoStore> Stores { get; } =

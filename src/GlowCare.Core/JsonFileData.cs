@@ -17,6 +17,7 @@ public sealed class JsonFileDatabase(string? path = null)
         public List<DeliveryReview> DeliveryReviews { get; set; } = [];
         public List<ProductReview> ProductReviews { get; set; } = [];
         public List<StoreReview> StoreReviews { get; set; } = [];
+        public List<MarketplaceComplaint> Complaints { get; set; } = [];
     }
 
     private readonly object _gate = new();
@@ -39,6 +40,7 @@ public sealed class JsonFileDatabase(string? path = null)
         private readonly Dictionary<Guid, DeliveryReview> _deliveryReviews = [];
         private readonly Dictionary<Guid, ProductReview> _productReviews = [];
         private readonly Dictionary<Guid, StoreReview> _storeReviews = [];
+        private readonly Dictionary<Guid, MarketplaceComplaint> _complaints = [];
 
         private Account? Find(Func<Account, bool> match)
         {
@@ -142,6 +144,13 @@ public sealed class JsonFileDatabase(string? path = null)
                     .Where(r => r.StoreOwnerId == storeOwnerId).OrderByDescending(r => r.CreatedAt).Select(Clone).ToList());
         }
 
+        public Task<IReadOnlyList<MarketplaceComplaint>> ListComplaintsAsync(CancellationToken ct = default)
+        {
+            lock (db._gate)
+                return Task.FromResult<IReadOnlyList<MarketplaceComplaint>>(db._state.Complaints
+                    .OrderByDescending(c => c.CreatedAt).Select(Clone).ToList());
+        }
+
         public Task<IReadOnlyList<Account>> ListPendingApprovalsAsync(CancellationToken ct)
         {
             lock (db._gate)
@@ -185,6 +194,7 @@ public sealed class JsonFileDatabase(string? path = null)
         public void Add(DeliveryReview review) => _deliveryReviews[review.Id] = review;
         public void Add(ProductReview review) => _productReviews[review.Id] = review;
         public void Add(StoreReview review) => _storeReviews[review.Id] = review;
+        public void Add(MarketplaceComplaint complaint) => _complaints[complaint.Id] = complaint;
 
         public Task SaveAsync(CancellationToken ct)
         {
@@ -270,6 +280,11 @@ public sealed class JsonFileDatabase(string? path = null)
                         throw new ConcurrencyException();
                     next.StoreReviews.Add(Clone(review));
                 }
+                foreach (var complaint in _complaints.Values)
+                {
+                    if (next.Complaints.Any(c => c.Id == complaint.Id)) throw new ConcurrencyException();
+                    next.Complaints.Add(Clone(complaint));
+                }
                 if (db.FilePath is { } file)
                 {
                     File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(next));
@@ -284,6 +299,7 @@ public sealed class JsonFileDatabase(string? path = null)
                 _deliveryReviews.Clear();
                 _productReviews.Clear();
                 _storeReviews.Clear();
+                _complaints.Clear();
             }
             return Task.CompletedTask;
         }

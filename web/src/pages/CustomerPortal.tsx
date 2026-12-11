@@ -436,17 +436,24 @@ export function CustomerSettings({ me }: { me: Me }) {
 export function CustomerComplaint() {
   const { t } = useI18n()
   const [type, setType] = useState('order')
+  const [orders, setOrders] = useState<MarketplaceOrder[]>([])
+  const [orderId, setOrderId] = useState('')
+  const [productId, setProductId] = useState('')
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
   const [errors, setErrors] = useState<FieldError[]>([])
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
 
+  useEffect(() => {
+    api<MarketplaceOrder[]>('/orders').then(setOrders).catch(error => setErrors(toErrors(error)))
+  }, [])
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true); setErrors([]); setSent(false)
     try {
-      await api('/complaints', { type, subject, message })
+      await api('/complaints', { type, subject, message, orderId: orderId || null, productId: productId || null })
       setSubject(''); setMessage(''); setSent(true)
     } catch (e) { setErrors(toErrors(e)) }
     finally { setBusy(false) }
@@ -461,12 +468,28 @@ export function CustomerComplaint() {
           <label htmlFor="complaint-type">{t('complaintType')}</label>
           <select id="complaint-type" value={type} onChange={event => setType(event.target.value)}>
             <option value="order">{t('complaintOrder')}</option>
+            <option value="product">{t('complaintProduct')}</option>
             <option value="store">{t('complaintStore')}</option>
             <option value="delivery">{t('complaintDelivery')}</option>
-            <option value="other">{t('complaintOther')}</option>
           </select>
           <Errors errors={errors} field="type" />
         </div>
+        <div className="field">
+          <label htmlFor="complaint-order">{t('complaintChooseOrder')}</label>
+          <select id="complaint-order" required value={orderId} onChange={event => { setOrderId(event.target.value); setProductId('') }}>
+            <option value="">{t('chooseOrder')}</option>
+            {orders.map(order => <option key={order.id} value={order.id}>{order.storeName} — {order.id.slice(0, 8)}</option>)}
+          </select>
+          <Errors errors={errors} field="orderId" />
+        </div>
+        {type === 'product' && <div className="field">
+          <label htmlFor="complaint-product">{t('complaintChooseProduct')}</label>
+          <select id="complaint-product" required value={productId} onChange={event => setProductId(event.target.value)}>
+            <option value="">{t('chooseProduct')}</option>
+            {orders.find(order => order.id === orderId)?.items.map(item => <option key={item.productId} value={item.productId}>{item.productName}</option>)}
+          </select>
+          <Errors errors={errors} field="productId" />
+        </div>}
         <div className="field">
           <label htmlFor="complaint-subject">{t('subject')}</label>
           <input id="complaint-subject" maxLength={160} value={subject}
