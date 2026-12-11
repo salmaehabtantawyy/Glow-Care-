@@ -133,6 +133,34 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(loaded.StatusHistory.Count == 1);
         Check(loaded.StatusHistory[0].Status == OrderStatus.Confirmed);
     }),
+    ("receipt confirmation persists completed status timestamp", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var order = new MarketplaceOrder
+        {
+            CustomerId = Guid.NewGuid(), StoreOwnerId = Guid.NewGuid(),
+            DestinationAddress = "Test address", DestinationArea = "a1", PhoneNumber = "123456789",
+            Status = OrderStatus.Delivered, DeliveredAt = f.Clock.Now,
+        };
+        data.Add(order);
+        await data.SaveAsync();
+        var update = f.Db.OpenMarketplace();
+        var loaded = (await update.FindOrderAsync(order.Id))!;
+        loaded.Status = OrderStatus.Completed;
+        loaded.CompletedAt = f.Clock.Now;
+        loaded.StatusHistory.Add(new OrderStatusHistory
+        {
+            OrderId = loaded.Id, Status = OrderStatus.Completed,
+            Note = "Customer confirmed receipt", ChangedAt = f.Clock.Now,
+        });
+        loaded.Version = Guid.NewGuid();
+        await update.SaveAsync();
+
+        var verify = (await f.Db.OpenMarketplace().FindOrderAsync(order.Id))!;
+        Check(verify.Status == OrderStatus.Completed);
+        Check(verify.CompletedAt == f.Clock.Now);
+        Check(verify.StatusHistory.Any(h => h.Status == OrderStatus.Completed));
+    }),
     ("verification link expires and can be resent", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));

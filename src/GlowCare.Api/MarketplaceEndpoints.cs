@@ -27,7 +27,7 @@ public sealed record ProductResponse(Guid Id, Guid StoreOwnerId, string Name, st
 /// <summary>Order line stored with its purchase-time name and price.</summary>
 public sealed record OrderItemResponse(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity);
 /// <summary>Full order details for its customer or assigned courier.</summary>
-public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total, IReadOnlyList<OrderStatusHistoryResponse> Timeline);
+public sealed record OrderResponse(Guid Id, string Status, string StoreName, string? CourierName, string DestinationAddress, string DestinationArea, string PhoneNumber, string? AdditionalPhoneNumber, string PaymentMethod, decimal? DestinationLatitude, decimal? DestinationLongitude, decimal? CurrentLatitude, decimal? CurrentLongitude, DateTimeOffset CreatedAt, DateTimeOffset? DeliveredAt, DateTimeOffset? CompletedAt, IReadOnlyList<OrderItemResponse> Items, decimal Subtotal, decimal DeliveryFee, int EstimatedDeliveryTimeMinutes, decimal Total, IReadOnlyList<OrderStatusHistoryResponse> Timeline);
 public sealed record DeliveryFeeQuote(Guid StoreOwnerId, decimal Fee, int EstimatedDeliveryMinutes);
 public sealed record OrderStatusHistoryResponse(string Status, Guid? ChangedBy, string Note, DateTimeOffset ChangedAt);
 
@@ -299,6 +299,18 @@ public static class MarketplaceEndpoints
         {
             var orders = await data.ListOrdersAsync(customerId: user.UserId(), ct: ct);
             return Results.Ok(await Responses(orders, accounts, ct));
+        });
+        customer.MapPost("/orders/{id:guid}/confirm-received", async (
+            Guid id, ClaimsPrincipal user, IMarketplaceData data, TimeProvider clock, CancellationToken ct) =>
+        {
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null || order.CustomerId != user.UserId() || order.Status != OrderStatus.Delivered)
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            var now = clock.GetUtcNow();
+            AddStatus(order, OrderStatus.Completed, user.UserId(), "Customer confirmed receipt", now);
+            order.CompletedAt = now;
+            await data.SaveAsync(ct);
+            return Results.NoContent();
         });
         customer.MapGet("/delivery-fees", async (
             string area, string? storeIds, IGlowCareData accounts, CancellationToken ct) =>
@@ -687,7 +699,7 @@ public static class MarketplaceEndpoints
         return new OrderResponse(order.Id, order.Status.ToString(), storeName, courierName, order.DestinationAddress,
             order.DestinationArea, order.PhoneNumber, order.AdditionalPhoneNumber, order.PaymentMethod,
             order.DestinationLatitude, order.DestinationLongitude, order.CurrentLatitude, order.CurrentLongitude,
-            order.CreatedAt, order.DeliveredAt, items, subtotal, order.DeliveryFee,
+            order.CreatedAt, order.DeliveredAt, order.CompletedAt, items, subtotal, order.DeliveryFee,
             order.EstimatedDeliveryTimeMinutes, subtotal + order.DeliveryFee, timeline);
     }
 

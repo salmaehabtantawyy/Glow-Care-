@@ -60,6 +60,7 @@ public sealed class MarketplaceOrder
     public DateTimeOffset? LocationUpdatedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
     public decimal DeliveryFee { get; set; }
     public int EstimatedDeliveryTimeMinutes { get; set; }
     public List<MarketplaceOrderItem> Items { get; set; } = [];

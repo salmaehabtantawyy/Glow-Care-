@@ -48,7 +48,7 @@ export interface MarketplaceOrder {
   id: string; status: 'Confirmed' | 'Preparing' | 'ReadyForPickup' | 'PickedUp' | 'InTransit' | 'Arrived' | 'Delivered' | 'Completed' | 'DeliveryFailed' | 'ReturnedToStore'; storeName: string; courierName: string | null
   destinationAddress: string; destinationArea: string; phoneNumber: string; additionalPhoneNumber: string | null
   paymentMethod: string; destinationLatitude: number | null; destinationLongitude: number | null
-  currentLatitude: number | null; currentLongitude: number | null; createdAt: string; deliveredAt: string | null
+  currentLatitude: number | null; currentLongitude: number | null; createdAt: string; deliveredAt: string | null; completedAt: string | null
   items: OrderItem[]; subtotal: number; deliveryFee: number; estimatedDeliveryTimeMinutes: number; total: number
   timeline: { status: string; changedBy: string | null; note: string; changedAt: string }[]
 }

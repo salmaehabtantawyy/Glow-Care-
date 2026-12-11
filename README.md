@@ -19,7 +19,8 @@ ASP.NET Core (.NET 10) API, React + TypeScript front end, EF Core + Azure SQL.
 | A2 Compare matching products and store delivery fees | Local MVP |
 | A3 Store default and area delivery fees shown before checkout | Done |
 | A4 Full order status tracking timeline | Done |
-| A5 Customer confirms receipt and completes delivery | In progress |
+| A5 Customer confirms receipt and completes delivery | Done |
+| A6 Product and store ratings/reviews after receipt | In progress |
 | Store inventory, low-stock alerts and checkout | Local MVP |
 | Courier order claiming, area coverage, GPS tracking and chat | Local MVP |
 | Customer delivery details, order history and courier reviews | Local MVP |

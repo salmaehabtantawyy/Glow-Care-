@@ -338,6 +338,16 @@ export function CustomerOrders() {
     } catch (error) { setErrors(toErrors(error)) }
   }
 
+  async function confirmReceived(orderId: string) {
+    try {
+      await api(`/orders/${orderId}/confirm-received`, {})
+      setOrders(current => current.map(order => order.id === orderId
+        ? { ...order, status: 'Completed', completedAt: new Date().toISOString() }
+        : order))
+      setErrors([])
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
   return (
     <section>
       <h1>{t('myOrders')}</h1>
@@ -364,6 +374,7 @@ export function CustomerOrders() {
               <MapPreview label={t('deliveryDestination')} latitude={order.destinationLatitude} longitude={order.destinationLongitude} />
             </div>
             {(order.status === 'Confirmed' || order.status === 'Preparing' || order.status === 'ReadyForPickup' || order.status === 'PickedUp' || order.status === 'InTransit' || order.status === 'Arrived') && <OrderChat orderId={order.id} />}
+            {order.status === 'Delivered' && <button className="small" onClick={() => void confirmReceived(order.id)}>{t('confirmReceived')}</button>}
             {order.status === 'Delivered' && !reviewed.includes(order.id) && <div className="rating-picker">
               <span>{t('rateCourier')}</span>
               {[1, 2, 3, 4, 5].map(rating => <button key={rating} className="link" onClick={() => review(order.id, rating)} aria-label={`${rating} stars`}>★</button>)}
