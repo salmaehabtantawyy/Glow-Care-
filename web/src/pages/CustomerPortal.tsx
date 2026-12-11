@@ -318,6 +318,8 @@ export function CustomerOrders() {
   const { t, lang } = useI18n()
   const [orders, setOrders] = useState<MarketplaceOrder[]>([])
   const [reviewed, setReviewed] = useState<string[]>([])
+  const [productReviewed, setProductReviewed] = useState<string[]>([])
+  const [storeReviewed, setStoreReviewed] = useState<string[]>([])
   const [errors, setErrors] = useState<FieldError[]>([])
 
   useEffect(() => {
@@ -334,6 +336,22 @@ export function CustomerOrders() {
     try {
       await api(`/orders/${orderId}/review`, { rating, comment: '' })
       setReviewed(current => current.includes(orderId) ? current : [...current, orderId])
+      setErrors([])
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
+  async function productReview(orderId: string, productId: string, rating: number) {
+    try {
+      await api(`/orders/${orderId}/product-review`, { productId, rating, comment: '' })
+      setProductReviewed(current => current.includes(`${orderId}:${productId}`) ? current : [...current, `${orderId}:${productId}`])
+      setErrors([])
+    } catch (error) { setErrors(toErrors(error)) }
+  }
+
+  async function storeReview(orderId: string, rating: number) {
+    try {
+      await api(`/orders/${orderId}/store-review`, { rating, comment: '' })
+      setStoreReviewed(current => current.includes(orderId) ? current : [...current, orderId])
       setErrors([])
     } catch (error) { setErrors(toErrors(error)) }
   }
@@ -375,9 +393,20 @@ export function CustomerOrders() {
             </div>
             {(order.status === 'Confirmed' || order.status === 'Preparing' || order.status === 'ReadyForPickup' || order.status === 'PickedUp' || order.status === 'InTransit' || order.status === 'Arrived') && <OrderChat orderId={order.id} />}
             {order.status === 'Delivered' && <button className="small" onClick={() => void confirmReceived(order.id)}>{t('confirmReceived')}</button>}
-            {order.status === 'Delivered' && !reviewed.includes(order.id) && <div className="rating-picker">
+            {order.status === 'Completed' && !reviewed.includes(order.id) && <div className="rating-picker">
               <span>{t('rateCourier')}</span>
               {[1, 2, 3, 4, 5].map(rating => <button key={rating} className="link" onClick={() => review(order.id, rating)} aria-label={`${rating} stars`}>★</button>)}
+            </div>}
+            {order.status === 'Completed' && !storeReviewed.includes(order.id) && <div className="rating-picker">
+              <span>{t('rateStore')}</span>
+              {[1, 2, 3, 4, 5].map(rating => <button key={rating} className="link" onClick={() => storeReview(order.id, rating)} aria-label={`${rating} stars`}>★</button>)}
+            </div>}
+            {order.status === 'Completed' && <div className="rating-picker">
+              {order.items.map(item => !productReviewed.includes(`${order.id}:${item.productId}`) && (
+                <div key={item.productId}><span>{t('rateProduct')}: {item.productName}</span>
+                  {[1, 2, 3, 4, 5].map(rating => <button key={rating} className="link" onClick={() => productReview(order.id, item.productId, rating)} aria-label={`${rating} stars`}>★</button>)}
+                </div>
+              ))}
             </div>}
           </article>
         ))}

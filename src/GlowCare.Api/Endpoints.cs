@@ -65,12 +65,27 @@ public static class Endpoints
                     var owner = await accounts.FindByEmailAsync(DemoMarketplaceInitializer.EmailFor(seed.Slug), ct);
                     if (owner is null) continue;
                     var products = await inventory.ListProductsAsync(owner.Id, ct);
+                    var enrichedProducts = new List<DemoProduct>();
+                    foreach (var product in products)
+                    {
+                        var reviews = await inventory.ListProductReviewsAsync(product.Id, ct);
+                        enrichedProducts.Add(Product(product) with
+                        {
+                            Rating = reviews.Count == 0 ? 0m : Math.Round(reviews.Average(r => (decimal)r.Rating), 1),
+                            ReviewCount = reviews.Count,
+                            Reviews = reviews.Select(r => new ProductReviewResponse(r.Rating, r.Comment, r.CreatedAt)).ToList(),
+                        });
+                    }
+                    var storeReviews = await inventory.ListStoreReviewsAsync(owner.Id, ct);
                     stores.Add(seed with
                     {
                         Name = owner.StoreName ?? seed.Name,
                         Owner = owner.Name,
                         StoreOwnerId = owner.Id,
-                        Products = products.Select(Product).ToList(),
+                        Rating = storeReviews.Count == 0 ? seed.Rating : Math.Round(storeReviews.Average(r => (decimal)r.Rating), 1),
+                        ReviewCount = storeReviews.Count,
+                        Reviews = storeReviews.Select(r => new StoreReviewResponse(r.Rating, r.Comment, r.CreatedAt)).ToList(),
+                        Products = enrichedProducts,
                     });
                 }
                 var filteredDevelopmentStores = FilterStores(stores, brand, minPrice, maxPrice, category, minStoreRating);
@@ -82,16 +97,29 @@ public static class Endpoints
             foreach (var owner in activeStores)
             {
                 var products = await inventory.ListProductsAsync(owner.Id, ct);
+                var enrichedProducts = new List<DemoProduct>();
+                foreach (var product in products)
+                {
+                    var reviews = await inventory.ListProductReviewsAsync(product.Id, ct);
+                    enrichedProducts.Add(Product(product) with
+                    {
+                        Rating = reviews.Count == 0 ? 0m : Math.Round(reviews.Average(r => (decimal)r.Rating), 1),
+                        ReviewCount = reviews.Count,
+                        Reviews = reviews.Select(r => new ProductReviewResponse(r.Rating, r.Comment, r.CreatedAt)).ToList(),
+                    });
+                }
+                var storeReviews = await inventory.ListStoreReviewsAsync(owner.Id, ct);
                 publicStores.Add(new DemoStore(
                     Slug(owner.StoreName ?? owner.Name),
                     owner.StoreName ?? owner.Name,
                     owner.Name,
                     "Beauty products from this independent store.",
                     "منتجات تجميل من هذا المتجر المستقل.",
-                    0m,
-                    0,
-                    products.Select(Product).ToList(),
-                    owner.Id));
+                    storeReviews.Count == 0 ? 0m : Math.Round(storeReviews.Average(r => (decimal)r.Rating), 1),
+                    storeReviews.Count,
+                    enrichedProducts,
+                    owner.Id,
+                    storeReviews.Select(r => new StoreReviewResponse(r.Rating, r.Comment, r.CreatedAt)).ToList()));
             }
             var filteredPublicStores = FilterStores(publicStores, brand, minPrice, maxPrice, category, minStoreRating);
             return Results.Ok(new DemoCatalogData(filteredPublicStores, await DeliveryProfiles(accounts, inventory, ct)));
@@ -236,7 +264,8 @@ public static class Endpoints
     private static DemoProduct Product(MarketplaceProduct p) =>
         new(p.Name, p.NameAr, p.Category, p.CategoryAr, p.Description, p.DescriptionAr, p.Price, p.Brand,
             p.Id, p.StoreOwnerId, p.Quantity, p.LowStockThreshold, p.IsAvailable,
-            p.Images.Select(image => new ProductImageResponse(image.Id, $"/api/products/{p.Id}/images/{image.Id}")).ToList());
+            p.Images.Select(image => new ProductImageResponse(image.Id, $"/api/products/{p.Id}/images/{image.Id}")).ToList(),
+            0m, 0, []);
 
     private static string Slug(string value) =>
         string.Join('-', value.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));

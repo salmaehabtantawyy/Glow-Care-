@@ -161,6 +161,32 @@ var tests = new List<(string, Func<Fixture, Task>)>
         Check(verify.CompletedAt == f.Clock.Now);
         Check(verify.StatusHistory.Any(h => h.Status == OrderStatus.Completed));
     }),
+    ("product and store reviews persist and calculate ratings", async f =>
+    {
+        var data = f.Db.OpenMarketplace();
+        var orderId = Guid.NewGuid();
+        var storeId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        data.Add(new ProductReview
+        {
+            OrderId = orderId, CustomerId = Guid.NewGuid(), StoreOwnerId = storeId,
+            ProductId = productId, Rating = 5, Comment = "Excellent",
+            CreatedAt = f.Clock.Now,
+        });
+        data.Add(new StoreReview
+        {
+            OrderId = orderId, CustomerId = Guid.NewGuid(), StoreOwnerId = storeId,
+            Rating = 4, Comment = "Good store",
+            CreatedAt = f.Clock.Now,
+        });
+        await data.SaveAsync();
+
+        var verify = f.Db.OpenMarketplace();
+        var productReviews = await verify.ListProductReviewsAsync(productId);
+        var storeReviews = await verify.ListStoreReviewsAsync(storeId);
+        Check(productReviews.Count == 1 && productReviews[0].Rating == 5);
+        Check(storeReviews.Count == 1 && storeReviews[0].Rating == 4);
+    }),
     ("verification link expires and can be resent", async f =>
     {
         await f.Accounts().RegisterCustomerAsync(f.Person("a@example.com"));

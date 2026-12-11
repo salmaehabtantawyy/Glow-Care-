@@ -20,14 +20,15 @@ export interface DemoProduct {
   id: string; storeOwnerId: string; quantity: number; lowStockThreshold: number; isAvailable: boolean
   name: string; nameAr: string; brand: string; category: string; categoryAr: string
   description: string; descriptionAr: string; price: number
-  images: ProductImage[]
+  images: ProductImage[]; rating: number; reviewCount: number
+  reviews: { rating: number; comment: string; createdAt: string }[] | null
 }
 export interface ProductImage { id: string; url: string }
 export interface DemoStore {
   storeOwnerId: string
   slug: string; name: string; owner: string; description: string; descriptionAr: string
   rating: number; reviewCount: number
-  products: DemoProduct[]
+  products: DemoProduct[]; reviews: { rating: number; comment: string; createdAt: string }[] | null
 }
 export interface DemoDeliveryPerson {
   slug: string; name: string; description: string; descriptionAr: string

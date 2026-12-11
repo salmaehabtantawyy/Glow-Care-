@@ -26,10 +26,14 @@ public interface IMarketplaceData
     Task<IReadOnlyList<MarketplaceOrder>> ListOrdersAsync(Guid? customerId = null, Guid? storeOwnerId = null, Guid? deliveryPersonnelId = null, bool unassignedOnly = false, CancellationToken ct = default);
     Task<IReadOnlyList<OrderChatMessage>> ListChatMessagesAsync(Guid orderId, CancellationToken ct = default);
     Task<IReadOnlyList<DeliveryReview>> ListDeliveryReviewsAsync(Guid deliveryPersonnelId, CancellationToken ct = default);
+    Task<IReadOnlyList<ProductReview>> ListProductReviewsAsync(Guid productId, CancellationToken ct = default);
+    Task<IReadOnlyList<StoreReview>> ListStoreReviewsAsync(Guid storeOwnerId, CancellationToken ct = default);
     void Add(MarketplaceProduct product);
     void Add(MarketplaceOrder order);
     void Add(OrderChatMessage message);
     void Add(DeliveryReview review);
+    void Add(ProductReview review);
+    void Add(StoreReview review);
     Task SaveAsync(CancellationToken ct = default);
 }
 

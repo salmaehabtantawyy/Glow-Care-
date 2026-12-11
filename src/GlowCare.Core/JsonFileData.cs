@@ -15,6 +15,8 @@ public sealed class JsonFileDatabase(string? path = null)
         public List<MarketplaceOrder> Orders { get; set; } = [];
         public List<OrderChatMessage> ChatMessages { get; set; } = [];
         public List<DeliveryReview> DeliveryReviews { get; set; } = [];
+        public List<ProductReview> ProductReviews { get; set; } = [];
+        public List<StoreReview> StoreReviews { get; set; } = [];
     }
 
     private readonly object _gate = new();
@@ -35,6 +37,8 @@ public sealed class JsonFileDatabase(string? path = null)
         private readonly Dictionary<Guid, (MarketplaceOrder Entity, Guid? Original)> _orders = [];
         private readonly Dictionary<Guid, OrderChatMessage> _chatMessages = [];
         private readonly Dictionary<Guid, DeliveryReview> _deliveryReviews = [];
+        private readonly Dictionary<Guid, ProductReview> _productReviews = [];
+        private readonly Dictionary<Guid, StoreReview> _storeReviews = [];
 
         private Account? Find(Func<Account, bool> match)
         {
@@ -124,6 +128,20 @@ public sealed class JsonFileDatabase(string? path = null)
                     .Where(r => r.DeliveryPersonnelId == deliveryPersonnelId).OrderByDescending(r => r.CreatedAt).Select(Clone).ToList());
         }
 
+        public Task<IReadOnlyList<ProductReview>> ListProductReviewsAsync(Guid productId, CancellationToken ct = default)
+        {
+            lock (db._gate)
+                return Task.FromResult<IReadOnlyList<ProductReview>>(db._state.ProductReviews
+                    .Where(r => r.ProductId == productId).OrderByDescending(r => r.CreatedAt).Select(Clone).ToList());
+        }
+
+        public Task<IReadOnlyList<StoreReview>> ListStoreReviewsAsync(Guid storeOwnerId, CancellationToken ct = default)
+        {
+            lock (db._gate)
+                return Task.FromResult<IReadOnlyList<StoreReview>>(db._state.StoreReviews
+                    .Where(r => r.StoreOwnerId == storeOwnerId).OrderByDescending(r => r.CreatedAt).Select(Clone).ToList());
+        }
+
         public Task<IReadOnlyList<Account>> ListPendingApprovalsAsync(CancellationToken ct)
         {
             lock (db._gate)
@@ -165,6 +183,8 @@ public sealed class JsonFileDatabase(string? path = null)
         public void Add(MarketplaceOrder order) => _orders[order.Id] = (order, null);
         public void Add(OrderChatMessage message) => _chatMessages[message.Id] = message;
         public void Add(DeliveryReview review) => _deliveryReviews[review.Id] = review;
+        public void Add(ProductReview review) => _productReviews[review.Id] = review;
+        public void Add(StoreReview review) => _storeReviews[review.Id] = review;
 
         public Task SaveAsync(CancellationToken ct)
         {
@@ -238,6 +258,18 @@ public sealed class JsonFileDatabase(string? path = null)
                     if (next.DeliveryReviews.Any(r => r.Id == review.Id || r.OrderId == review.OrderId)) throw new ConcurrencyException();
                     next.DeliveryReviews.Add(Clone(review));
                 }
+                foreach (var review in _productReviews.Values)
+                {
+                    if (next.ProductReviews.Any(r => r.Id == review.Id || r.OrderId == review.OrderId && r.ProductId == review.ProductId))
+                        throw new ConcurrencyException();
+                    next.ProductReviews.Add(Clone(review));
+                }
+                foreach (var review in _storeReviews.Values)
+                {
+                    if (next.StoreReviews.Any(r => r.Id == review.Id || r.OrderId == review.OrderId))
+                        throw new ConcurrencyException();
+                    next.StoreReviews.Add(Clone(review));
+                }
                 if (db.FilePath is { } file)
                 {
                     File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(next));
@@ -250,6 +282,8 @@ public sealed class JsonFileDatabase(string? path = null)
                 foreach (var o in writtenOrders) _orders[o.Id] = (o, o.Version);
                 _chatMessages.Clear();
                 _deliveryReviews.Clear();
+                _productReviews.Clear();
+                _storeReviews.Clear();
             }
             return Task.CompletedTask;
         }

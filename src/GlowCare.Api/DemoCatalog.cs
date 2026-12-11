@@ -4,11 +4,14 @@ public sealed record DemoProduct(
     string Name, string NameAr, string Category, string CategoryAr, string Description, string DescriptionAr, decimal Price,
     string Brand = "",
     Guid Id = default, Guid StoreOwnerId = default, int Quantity = 0, int LowStockThreshold = 5, bool IsAvailable = true,
-    IReadOnlyList<ProductImageResponse>? Images = null);
+    IReadOnlyList<ProductImageResponse>? Images = null,
+    decimal Rating = 0m, int ReviewCount = 0, IReadOnlyList<ProductReviewResponse>? Reviews = null);
 
 public sealed record ProductImageResponse(Guid Id, string Url);
 
-public sealed record DemoStore(string Slug, string Name, string Owner, string Description, string DescriptionAr, decimal Rating, int ReviewCount, IReadOnlyList<DemoProduct> Products, Guid StoreOwnerId = default);
+public sealed record DemoStore(string Slug, string Name, string Owner, string Description, string DescriptionAr, decimal Rating, int ReviewCount, IReadOnlyList<DemoProduct> Products, Guid StoreOwnerId = default, IReadOnlyList<StoreReviewResponse>? Reviews = null);
+public sealed record ProductReviewResponse(int Rating, string Comment, DateTimeOffset CreatedAt);
+public sealed record StoreReviewResponse(int Rating, string Comment, DateTimeOffset CreatedAt);
 
 public sealed record DemoDeliveryPerson(string Slug, string Name, string Description, string DescriptionAr, decimal Rating, int CompletedDeliveries, IReadOnlyList<string>? Reviews = null);
 

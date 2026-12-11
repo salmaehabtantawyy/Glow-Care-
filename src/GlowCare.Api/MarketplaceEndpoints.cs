@@ -17,6 +17,8 @@ public sealed record LocationRequest(decimal Latitude, decimal Longitude);
 public sealed record ChatRequest(string? Message);
 /// <summary>Customer rating and written review after a delivery.</summary>
 public sealed record ReviewRequest(int Rating, string? Comment);
+public sealed record ProductReviewRequest(Guid ProductId, int Rating, string? Comment);
+public sealed record StoreReviewRequest(int Rating, string? Comment);
 public sealed record OrderStatusRequest(string? Status, string? Note);
 /// <summary>Store-wide default and optional area-specific delivery pricing.</summary>
 public sealed record DeliveryAreaFeeRequest(string? AreaCode, decimal Fee, int EstimatedDeliveryMinutes);
@@ -312,6 +314,54 @@ public static class MarketplaceEndpoints
             await data.SaveAsync(ct);
             return Results.NoContent();
         });
+        customer.MapPost("/orders/{id:guid}/product-review", async (
+            Guid id, ProductReviewRequest body, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            if (body.Rating is < 1 or > 5 || body.Comment?.Trim().Length > 1000)
+                return Endpoints.Fail([new("rating", "invalid_review")]);
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null || order.CustomerId != user.UserId() || order.Status != OrderStatus.Completed
+                || !order.Items.Any(i => i.ProductId == body.ProductId))
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            var reviews = await data.ListProductReviewsAsync(body.ProductId, ct);
+            if (reviews.Any(r => r.OrderId == order.Id)) return Endpoints.Fail([new("", "already_reviewed")]);
+            data.Add(new ProductReview
+            {
+                OrderId = order.Id,
+                CustomerId = user.UserId(),
+                StoreOwnerId = order.StoreOwnerId,
+                ProductId = body.ProductId,
+                Rating = body.Rating,
+                Comment = body.Comment?.Trim() ?? "",
+                CreatedAt = clock.GetUtcNow(),
+            });
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
+        customer.MapPost("/orders/{id:guid}/store-review", async (
+            Guid id, StoreReviewRequest body, ClaimsPrincipal user, IMarketplaceData data,
+            TimeProvider clock, CancellationToken ct) =>
+        {
+            if (body.Rating is < 1 or > 5 || body.Comment?.Trim().Length > 1000)
+                return Endpoints.Fail([new("rating", "invalid_review")]);
+            var order = await data.FindOrderAsync(id, ct);
+            if (order is null || order.CustomerId != user.UserId() || order.Status != OrderStatus.Completed)
+                return Endpoints.Fail([new("", "order_unavailable")]);
+            var reviews = await data.ListStoreReviewsAsync(order.StoreOwnerId, ct);
+            if (reviews.Any(r => r.OrderId == order.Id)) return Endpoints.Fail([new("", "already_reviewed")]);
+            data.Add(new StoreReview
+            {
+                OrderId = order.Id,
+                CustomerId = user.UserId(),
+                StoreOwnerId = order.StoreOwnerId,
+                Rating = body.Rating,
+                Comment = body.Comment?.Trim() ?? "",
+                CreatedAt = clock.GetUtcNow(),
+            });
+            await data.SaveAsync(ct);
+            return Results.NoContent();
+        });
         customer.MapGet("/delivery-fees", async (
             string area, string? storeIds, IGlowCareData accounts, CancellationToken ct) =>
         {
@@ -457,7 +507,7 @@ public static class MarketplaceEndpoints
             if (body.Rating is < 1 or > 5 || body.Comment?.Trim().Length > 1000)
                 return Endpoints.Fail([new("rating", "invalid_review")]);
             var order = await data.FindOrderAsync(id, ct);
-            if (order is null || order.CustomerId != user.UserId() || order.Status != OrderStatus.Delivered || order.DeliveryPersonnelId is null)
+            if (order is null || order.CustomerId != user.UserId() || order.Status != OrderStatus.Completed || order.DeliveryPersonnelId is null)
                 return Endpoints.Fail([new("", "not_found")]);
             var reviews = await data.ListDeliveryReviewsAsync(order.DeliveryPersonnelId.Value, ct);
             if (reviews.Any(r => r.OrderId == order.Id)) return Endpoints.Fail([new("", "already_reviewed")]);

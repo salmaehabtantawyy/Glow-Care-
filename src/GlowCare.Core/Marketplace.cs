@@ -108,3 +108,28 @@ public sealed class DeliveryReview
     public required string Comment { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
+
+public sealed class ProductReview
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrderId { get; set; }
+    public Guid CustomerId { get; set; }
+    public Guid StoreOwnerId { get; set; }
+    public Guid ProductId { get; set; }
+    public int Rating { get; set; }
+    public required string Comment { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid Version { get; set; } = Guid.NewGuid();
+}
+
+public sealed class StoreReview
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrderId { get; set; }
+    public Guid CustomerId { get; set; }
+    public Guid StoreOwnerId { get; set; }
+    public int Rating { get; set; }
+    public required string Comment { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid Version { get; set; } = Guid.NewGuid();
+}

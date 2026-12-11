@@ -24,6 +24,8 @@ function ProductCard({ store, product }: { store: DemoStore; product: DemoProduc
       <span className="product-category">{lang === 'ar' ? product.categoryAr : product.category}</span>
       <h3>{lang === 'ar' ? product.nameAr : product.name}</h3>
       <p>{lang === 'ar' ? product.descriptionAr : product.description}</p>
+      {product.reviewCount > 0 && <Rating rating={product.rating} reviews={product.reviewCount} />}
+      {product.reviews?.slice(0, 2).map((review, index) => <blockquote key={`${review.createdAt}-${index}`}><strong>{'★'.repeat(review.rating)}</strong><p>{review.comment || t('noWrittenReview')}</p></blockquote>)}
       {product.quantity <= product.lowStockThreshold && <p className="stock-warning">{t('onlyStockLeft', { count: product.quantity })}</p>}
       <div className="product-buy">
         <strong>{product.price.toFixed(2)} {t('currency')}</strong>
@@ -198,6 +200,10 @@ export function StoreProfile() {
         <p>{t('storeBy')} <strong>{store.owner}</strong></p>
         <Rating rating={store.rating} reviews={store.reviewCount} />
         <p className="profile-bio">{lang === 'ar' ? store.descriptionAr : store.description}</p>
+        <h2>{t('storeReviews')}</h2>
+        {store.reviews?.length
+          ? store.reviews.map((review, index) => <blockquote key={`${review.createdAt}-${index}`}><strong>{'★'.repeat(review.rating)}</strong><p>{review.comment || t('noWrittenReview')}</p></blockquote>)
+          : <p>{t('noStoreReviews')}</p>}
         <h2>{t('bestSellers')}</h2>
         <div className="product-grid">
           {store.products.slice(0, 3).map(product => <ProductCard key={product.name} store={store} product={product} />)}

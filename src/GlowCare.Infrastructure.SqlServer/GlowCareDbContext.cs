@@ -17,6 +17,8 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
     public DbSet<DeliveryReview> DeliveryReviews => Set<DeliveryReview>();
     public DbSet<StoreAreaDeliveryFee> StoreAreaDeliveryFees => Set<StoreAreaDeliveryFee>();
     public DbSet<OrderStatusHistory> OrderStatusHistory => Set<OrderStatusHistory>();
+    public DbSet<ProductReview> ProductReviews => Set<ProductReview>();
+    public DbSet<StoreReview> StoreReviews => Set<StoreReview>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -155,6 +157,31 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
             e.HasIndex(r => r.DeliveryPersonnelId);
             e.HasIndex(r => r.OrderId).IsUnique();
         });
+        model.Entity<ProductReview>(e =>
+        {
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).ValueGeneratedNever();
+            e.Property(r => r.Comment).HasMaxLength(1000);
+            e.Property(r => r.Version).IsConcurrencyToken();
+            e.HasOne<MarketplaceOrder>().WithMany().HasForeignKey(r => r.OrderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Account>().WithMany().HasForeignKey(r => r.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Account>().WithMany().HasForeignKey(r => r.StoreOwnerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<MarketplaceProduct>().WithMany().HasForeignKey(r => r.ProductId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(r => r.ProductId);
+            e.HasIndex(r => new { r.OrderId, r.ProductId }).IsUnique();
+        });
+        model.Entity<StoreReview>(e =>
+        {
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).ValueGeneratedNever();
+            e.Property(r => r.Comment).HasMaxLength(1000);
+            e.Property(r => r.Version).IsConcurrencyToken();
+            e.HasOne<MarketplaceOrder>().WithMany().HasForeignKey(r => r.OrderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Account>().WithMany().HasForeignKey(r => r.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Account>().WithMany().HasForeignKey(r => r.StoreOwnerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(r => r.StoreOwnerId);
+            e.HasIndex(r => r.OrderId).IsUnique();
+        });
     }
 
     private IQueryable<Account> WithDocuments => Accounts.Include(a => a.Documents).Include(a => a.DeliveryFees);
@@ -210,12 +237,20 @@ public sealed class GlowCareDbContext(DbContextOptions<GlowCareDbContext> option
     public async Task<IReadOnlyList<DeliveryReview>> ListDeliveryReviewsAsync(Guid deliveryPersonnelId, CancellationToken ct = default) =>
         await DeliveryReviews.Where(r => r.DeliveryPersonnelId == deliveryPersonnelId).OrderByDescending(r => r.CreatedAt).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<ProductReview>> ListProductReviewsAsync(Guid productId, CancellationToken ct = default) =>
+        await ProductReviews.Where(r => r.ProductId == productId).OrderByDescending(r => r.CreatedAt).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<StoreReview>> ListStoreReviewsAsync(Guid storeOwnerId, CancellationToken ct = default) =>
+        await StoreReviews.Where(r => r.StoreOwnerId == storeOwnerId).OrderByDescending(r => r.CreatedAt).ToListAsync(ct);
+
     void IGlowCareData.Add(Account account) => Accounts.Add(account);
     void IGlowCareData.Add(OutboxEmail email) => Emails.Add(email);
     void IMarketplaceData.Add(MarketplaceProduct product) => Products.Add(product);
     void IMarketplaceData.Add(MarketplaceOrder order) => Orders.Add(order);
     void IMarketplaceData.Add(OrderChatMessage message) => ChatMessages.Add(message);
     void IMarketplaceData.Add(DeliveryReview review) => DeliveryReviews.Add(review);
+    void IMarketplaceData.Add(ProductReview review) => ProductReviews.Add(review);
+    void IMarketplaceData.Add(StoreReview review) => StoreReviews.Add(review);
 
     async Task IGlowCareData.SaveAsync(CancellationToken ct)
     {
